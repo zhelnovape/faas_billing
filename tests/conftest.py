@@ -1,11 +1,72 @@
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.core.config import get_settings
 from app.core.database import Base, get_db
 from app.main import app
+
+
+@pytest.fixture(scope="session")
+def pg_engine():
+    settings = get_settings()
+    if not settings.database_url_test:
+        pytest.skip("DATABASE_URL_TEST не задан")
+    test_url = make_url(settings.database_url_test)
+    if test_url == make_url(settings.database_url):
+        pytest.fail("DATABASE_URL_TEST совпадает с рабочей БД")
+
+    admin_engine = create_engine(
+        test_url.set(database="postgres"), isolation_level="AUTOCOMMIT"
+    )
+    try:
+        with admin_engine.connect() as conn:
+            exists = conn.execute(
+                text("SELECT 1 FROM pg_database WHERE datname = :name"),
+                {"name": test_url.database},
+            ).scalar()
+            if not exists:
+                conn.execute(text(f'CREATE DATABASE "{test_url.database}"'))
+    except OperationalError:
+        pytest.skip("PostgreSQL недоступен")
+    finally:
+        admin_engine.dispose()
+
+    engine = create_engine(test_url)
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+
+    alembic_config = Config("alembic.ini")
+    url = test_url.render_as_string(hide_password=False).replace("%", "%%")
+    alembic_config.set_main_option("sqlalchemy.url", url)
+    command.upgrade(alembic_config, "head")
+
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def pg_session(pg_engine):
+    session = sessionmaker(bind=pg_engine)()
+    yield session
+    session.close()
+    with pg_engine.begin() as conn:
+        tables = conn.execute(
+            text(
+                "SELECT tablename FROM pg_tables "
+                "WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
+            )
+        ).scalars()
+        names = ", ".join(f'"{name}"' for name in tables)
+        if names:
+            conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
 
 
 @pytest.fixture
