@@ -17,3 +17,11 @@ class FunctionStats(BaseModel):
         description="ГБ·с по memory_mb и duration_ms событий, без минимумов"
     )
     cold_starts: int
+    billable_duration_ms: int | None = Field(
+        default=None,
+        description="Оплачиваемая длительность: сумма max(duration_ms, 100) по событиям",
+    )
+    billable_gb_seconds: Decimal | None = Field(
+        default=None,
+        description="Оплачиваемые ГБ·с: с учётом минимумов 128 МБ и 100 мс",
+    )

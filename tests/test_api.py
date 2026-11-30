@@ -65,3 +65,42 @@ def test_function_cost_for_period(client, function_id):
     assert response.status_code == 200
     assert response.json()["calls_count"] == 1
     assert response.json()["total_cost"] == "1.062000"
+
+
+def test_metrics_stats_billable_values(client, function_id):
+    client.post("/api/v1/metrics", json=make_event(function_id, "e1", duration_ms=50, memory_mb=64))
+
+    stats = client.get("/api/v1/metrics/stats").json()[0]
+
+    assert stats["total_duration_ms"] == 50
+    assert stats["gb_seconds"] == "0.003125"
+    assert stats["billable_duration_ms"] == 100
+    assert stats["billable_gb_seconds"] == "0.0125"
+
+
+def test_naive_dates_are_treated_as_utc(client, function_id):
+    client.post("/api/v1/metrics", json=make_event(function_id, occurred_at="2026-11-01T10:00:00"))
+
+    created = client.get("/api/v1/metrics").json()[0]
+    in_period = client.get(
+        "/api/v1/metrics/stats",
+        params={"date_from": "2026-11-01T10:00:00", "date_to": "2026-11-01T10:00:01"},
+    ).json()
+    before = client.get("/api/v1/metrics/stats", params={"date_to": "2026-11-01T10:00:00Z"}).json()
+
+    assert created["occurred_at"].startswith("2026-11-01T10:00:00")
+    assert len(in_period) == 1
+    assert before == []
+
+
+def test_offset_dates_are_converted_to_utc(client, function_id):
+    client.post(
+        "/api/v1/metrics", json=make_event(function_id, occurred_at="2026-11-01T13:00:00+03:00")
+    )
+
+    stats = client.get(
+        "/api/v1/metrics/stats",
+        params={"date_from": "2026-11-01T10:00:00Z", "date_to": "2026-11-01T10:00:01Z"},
+    ).json()
+
+    assert len(stats) == 1

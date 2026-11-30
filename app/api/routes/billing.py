@@ -1,10 +1,9 @@
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.time import UtcDatetime
 from app.models import FaasFunction, Metric, TariffVersion
 from app.schemas.billing import CostRead
 from app.services.pricing import calculate_cost
@@ -15,8 +14,8 @@ router = APIRouter(prefix="/billing", tags=["billing"])
 @router.get("/functions/{function_id}/cost", response_model=CostRead)
 def function_cost(
     function_id: int,
-    date_from: datetime | None = None,
-    date_to: datetime | None = None,
+    date_from: UtcDatetime | None = None,
+    date_to: UtcDatetime | None = None,
     db: Session = Depends(get_db),
 ):
     function = db.get(FaasFunction, function_id)

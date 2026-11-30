@@ -1,10 +1,9 @@
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.time import UtcDatetime
 from app.models import FaasFunction, Metric
 from app.schemas.metric import MetricCreate, MetricRead
 from app.schemas.stats import FunctionStats
@@ -39,8 +38,8 @@ def list_metrics(function_id: int | None = None, db: Session = Depends(get_db)):
 def metrics_stats(
     function_id: int | None = None,
     client_id: int | None = None,
-    date_from: datetime | None = None,
-    date_to: datetime | None = None,
+    date_from: UtcDatetime | None = None,
+    date_to: UtcDatetime | None = None,
     db: Session = Depends(get_db),
 ):
     return get_stats(db, function_id, client_id, date_from, date_to)

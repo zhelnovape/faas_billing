@@ -33,7 +33,7 @@
 ## Фактическое и оплачиваемое потребление
 
 - `GET /billing/functions/{id}/cost`: `billable_duration_ms` и `gb_seconds` — оплачиваемые, с минимумами 100 мс и 128 МБ.
-- `GET /metrics/stats`: `total_duration_ms` — сумма `duration_ms`, `gb_seconds` — фактическое (память × длительность без минимумов).
+- `GET /metrics/stats`: `total_duration_ms` — сумма `duration_ms`, `gb_seconds` — фактическое (память × длительность без минимумов). Оплачиваемые значения — `billable_duration_ms` и `billable_gb_seconds`.
 
 ## Пример
 
@@ -57,4 +57,8 @@
 | `cold_start_cost` | 1 × 0.05 = 0.050000 |
 | `total_cost` | 1.180525 |
 
-В `/metrics/stats` для тех же событий: `total_duration_ms` = 1050, `gb_seconds` = 0.253125 (0.25 + 0.003125).–
+В `/metrics/stats` для тех же событий: `total_duration_ms` = 1050, `gb_seconds` = 0.253125 (0.25 + 0.003125).
+
+## Время
+
+Даты событий и границы периода (`date_from`, `date_to`) без часового пояса трактуются как UTC. Даты с часовым поясом приводятся к UTC.

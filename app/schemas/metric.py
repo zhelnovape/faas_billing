@@ -2,11 +2,13 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.time import UtcDatetime
+
 
 class MetricCreate(BaseModel):
     event_id: str = Field(min_length=1, max_length=128)
     function_id: int
-    occurred_at: datetime
+    occurred_at: UtcDatetime
     duration_ms: int = Field(
         ge=0,
         description="Длительность события целиком, мс. Не умножается на calls_count",
