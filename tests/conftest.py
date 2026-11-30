@@ -22,9 +22,7 @@ def pg_engine():
     if test_url == make_url(settings.database_url):
         pytest.fail("DATABASE_URL_TEST совпадает с рабочей БД")
 
-    admin_engine = create_engine(
-        test_url.set(database="postgres"), isolation_level="AUTOCOMMIT"
-    )
+    admin_engine = create_engine(test_url.set(database="postgres"), isolation_level="AUTOCOMMIT")
     try:
         with admin_engine.connect() as conn:
             exists = conn.execute(
