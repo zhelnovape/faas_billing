@@ -1,10 +1,12 @@
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 from alembic import command
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app.services.params_hash import params_hash
 from app.services.payload_hash import payload_hash
 
 pytestmark = pytest.mark.pg
@@ -122,3 +124,56 @@ def test_0004_fills_payload_hash(pg_alembic_config, pg_engine, pg_session):
     )
     assert row == (expected, 1)
     assert nullable == "NO"
+
+
+def insert_version(tariff_id, number, valid_from="now()"):
+    return (
+        "INSERT INTO tariff_version (tariff_id, version_number, valid_from, price_per_call, "
+        "price_per_ms, price_per_gb_second, cold_start_surcharge) VALUES "
+        f"({tariff_id}, {number}, {valid_from}, 0.01, 0.001, 0.002, 0.05)"
+    )
+
+
+def test_0005_resets_valid_from_and_fills_hash(pg_alembic_config, pg_engine, pg_session):
+    command.downgrade(pg_alembic_config, "0004")
+    with pg_engine.begin() as conn:
+        conn.execute(text("INSERT INTO tariff (id, name) VALUES (1, 't')"))
+        conn.execute(text(insert_version(1, 1)))
+
+    command.upgrade(pg_alembic_config, "0005")
+
+    with pg_engine.begin() as conn:
+        row = conn.execute(text("SELECT valid_from, params_hash FROM tariff_version")).one()
+        names = set(
+            conn.execute(
+                text(
+                    "SELECT conname FROM pg_constraint WHERE conrelid = 'tariff_version'::regclass"
+                )
+            ).scalars()
+        )
+    expected = params_hash(Decimal("0.01"), Decimal("0.001"), Decimal("0.002"), Decimal("0.05"))
+    assert row.valid_from == datetime(1970, 1, 1, tzinfo=UTC)
+    assert row.params_hash == expected
+    assert "uq_tariff_version_tariff_id_version_number" in names
+    assert "uq_tariff_version_tariff_id_valid_from" in names
+
+
+def test_0005_stops_when_tariff_has_several_versions(pg_alembic_config, pg_engine, pg_session):
+    command.downgrade(pg_alembic_config, "0004")
+    with pg_engine.begin() as conn:
+        conn.execute(text("INSERT INTO tariff (id, name) VALUES (1, 't')"))
+        conn.execute(text(insert_version(1, 1)))
+        conn.execute(text(insert_version(1, 2)))
+
+    with pytest.raises(RuntimeError, match="Tariffs without exactly one version: 1"):
+        command.upgrade(pg_alembic_config, "0005")
+
+    with pg_engine.begin() as conn:
+        conn.execute(text("DELETE FROM tariff_version WHERE version_number = 2"))
+        columns = conn.execute(
+            text(
+                "SELECT count(*) FROM information_schema.columns "
+                "WHERE table_name = 'tariff_version' AND column_name = 'params_hash'"
+            )
+        ).scalar()
+    assert columns == 0

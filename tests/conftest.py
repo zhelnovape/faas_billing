@@ -124,6 +124,18 @@ def client():
 
 
 @pytest.fixture
+def db_rows(client):
+    def get_rows(model):
+        db = next(app.dependency_overrides[get_db]())
+        try:
+            return db.query(model).all()
+        finally:
+            db.close()
+
+    return get_rows
+
+
+@pytest.fixture
 def function_id(client):
     client_id = client.post("/api/v1/clients", json={"name": "Test client"}).json()["id"]
     tariff_id = client.post(

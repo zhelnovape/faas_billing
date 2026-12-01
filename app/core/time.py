@@ -11,3 +11,6 @@ def to_utc(value: datetime) -> datetime:
 
 
 UtcDatetime = Annotated[datetime, AfterValidator(to_utc)]
+
+
+EPOCH = datetime(1970, 1, 1, tzinfo=UTC)

@@ -1,5 +1,3 @@
-from datetime import UTC, datetime
-
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -7,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models import Tariff, TariffVersion
 from app.schemas.tariff import TariffCreate, TariffRead
+from app.services.params_hash import params_hash
 
 router = APIRouter(prefix="/tariffs", tags=["tariffs"])
 
@@ -28,11 +27,13 @@ def create_tariff(data: TariffCreate, db: Session = Depends(get_db)):
     db.add(tariff)
     db.flush()
 
+    prices = data.model_dump(exclude={"name", "valid_from"})
     version = TariffVersion(
         tariff_id=tariff.id,
         version_number=1,
-        valid_from=datetime.now(UTC),
-        **data.model_dump(exclude={"name"}),
+        valid_from=data.valid_from,
+        params_hash=params_hash(**prices),
+        **prices,
     )
     db.add(version)
     db.commit()
