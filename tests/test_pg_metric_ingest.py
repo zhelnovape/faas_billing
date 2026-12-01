@@ -3,13 +3,13 @@ from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.core.database import get_db
 from app.main import app
-from app.models import FaasFunction, Metric
+from app.models import FaasFunction, Metric, Tariff
 from app.services.metric_ingest import IngestStatus, ingest_metric
 from tests.test_metric_ingest import make_data, make_function
 
@@ -96,3 +96,31 @@ def test_concurrent_api_requests_are_counted_once(pg_engine, pg_session):
 
     assert sorted(codes) == [201, 409, 409, 409, 409, 409]
     assert pg_session.scalar(select(func.count()).select_from(Metric)) == 1
+
+
+def test_tariff_list_has_one_row_per_tariff(pg_engine, pg_session):
+    factory = sessionmaker(bind=pg_engine)
+    pg_session.add(Tariff(name="t"))
+    pg_session.flush()
+    for number, valid_from in ((1, "1970-01-01"), (2, "2026-01-01"), (3, "2100-01-01")):
+        pg_session.execute(
+            text(
+                "INSERT INTO tariff_version (tariff_id, version_number, valid_from, "
+                "price_per_call, price_per_ms, price_per_gb_second, cold_start_surcharge, "
+                f"params_hash) SELECT id, {number}, '{valid_from}', {number}, 0, 0, 0, "
+                "repeat('a', 64) FROM tariff"
+            )
+        )
+    pg_session.commit()
+
+    def get_test_db():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = get_test_db
+    try:
+        rows = TestClient(app).get("/api/v1/tariffs").json()
+    finally:
+        app.dependency_overrides.clear()
+
+    assert [row["price_per_call"] for row in rows] == ["2.000000000"]

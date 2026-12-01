@@ -1,5 +1,7 @@
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -42,9 +44,28 @@ def create_tariff(data: TariffCreate, db: Session = Depends(get_db)):
 
 @router.get("", response_model=list[TariffRead])
 def list_tariffs(db: Session = Depends(get_db)):
+    current = (
+        select(TariffVersion.tariff_id, func.max(TariffVersion.version_number).label("number"))
+        .where(TariffVersion.valid_from <= datetime.now(UTC))
+        .group_by(TariffVersion.tariff_id)
+        .subquery()
+    )
+    first = (
+        select(TariffVersion.tariff_id, func.min(TariffVersion.version_number).label("number"))
+        .group_by(TariffVersion.tariff_id)
+        .subquery()
+    )
     rows = db.execute(
         select(Tariff, TariffVersion)
-        .join(TariffVersion, TariffVersion.tariff_id == Tariff.id)
+        .join(first, first.c.tariff_id == Tariff.id)
+        .outerjoin(current, current.c.tariff_id == Tariff.id)
+        .join(
+            TariffVersion,
+            and_(
+                TariffVersion.tariff_id == Tariff.id,
+                TariffVersion.version_number == func.coalesce(current.c.number, first.c.number),
+            ),
+        )
         .order_by(Tariff.id)
     ).all()
     return [to_read(tariff, version) for tariff, version in rows]
