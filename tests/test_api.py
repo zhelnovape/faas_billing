@@ -149,3 +149,14 @@ def test_same_event_id_for_different_clients(client, function_id):
     assert second.status_code == 201
     assert repeat.status_code == 409
     assert len(client.get("/api/v1/metrics").json()) == 2
+
+
+def test_metric_payload_hash_is_saved(client, function_id):
+    client.post("/api/v1/metrics", json=make_event(function_id, "e1"))
+    client.post("/api/v1/metrics", json=make_event(function_id, "e2"))
+
+    first, second = get_metrics_from_db()
+
+    assert len(first.payload_hash) == 64
+    assert first.payload_hash == second.payload_hash
+    assert first.hash_version == 1

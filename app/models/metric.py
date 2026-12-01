@@ -1,6 +1,16 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import (
+    CHAR,
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, BigIntPK
@@ -24,3 +34,5 @@ class Metric(Base):
     memory_mb: Mapped[int] = mapped_column(BigInteger)
     is_cold_start: Mapped[bool] = mapped_column(Boolean, default=False)
     calls_count: Mapped[int] = mapped_column(BigInteger, default=1)
+    payload_hash: Mapped[str] = mapped_column(CHAR(64))
+    hash_version: Mapped[int] = mapped_column(SmallInteger, default=1)

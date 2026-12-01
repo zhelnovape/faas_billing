@@ -1,7 +1,11 @@
+from datetime import UTC, datetime
+
 import pytest
 from alembic import command
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+
+from app.services.payload_hash import payload_hash
 
 pytestmark = pytest.mark.pg
 
@@ -82,3 +86,39 @@ def test_0003_unique_per_client_and_event(pg_alembic_config, pg_engine, pg_sessi
     with pytest.raises(IntegrityError, match="uq_metric_client_id_event_id"):
         with pg_engine.begin() as conn:
             conn.execute(text(insert_metric(10, 1, "e1")))
+
+
+def test_0004_fills_payload_hash(pg_alembic_config, pg_engine, pg_session):
+    command.downgrade(pg_alembic_config, "0003")
+    with pg_engine.begin() as conn:
+        conn.execute(text("SET TIME ZONE 'Asia/Yekaterinburg'"))
+        conn.execute(text("INSERT INTO client (id, name) VALUES (1, 'a')"))
+        conn.execute(text("INSERT INTO tariff (id, name) VALUES (1, 't')"))
+        conn.execute(
+            text(
+                "INSERT INTO faas_function (id, client_id, tariff_id, name) VALUES (10, 1, 1, 'f')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO metric (event_id, function_id, client_id, occurred_at, duration_ms, "
+                "memory_mb, is_cold_start, calls_count) VALUES "
+                "('e1', 10, 1, '2026-11-01 10:00:00.123456+00', 1000, 1024, true, 2)"
+            )
+        )
+
+    command.upgrade(pg_alembic_config, "0004")
+
+    with pg_engine.begin() as conn:
+        row = conn.execute(text("SELECT payload_hash, hash_version FROM metric")).one()
+        nullable = conn.execute(
+            text(
+                "SELECT is_nullable FROM information_schema.columns "
+                "WHERE table_name = 'metric' AND column_name = 'payload_hash'"
+            )
+        ).scalar()
+    expected = payload_hash(
+        10, datetime(2026, 11, 1, 10, 0, 0, 123456, tzinfo=UTC), 2, 1000, 1024, True
+    )
+    assert row == (expected, 1)
+    assert nullable == "NO"
