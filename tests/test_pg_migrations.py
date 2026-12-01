@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 from alembic import command
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.services.params_hash import params_hash
 from app.services.payload_hash import payload_hash
@@ -246,3 +246,32 @@ def test_0006_stops_when_history_is_ambiguous(pg_alembic_config, pg_engine, pg_s
             )
         ).scalar()
     assert columns == 0
+
+
+def test_0007_forbids_changing_tariff_versions(pg_engine, pg_session):
+    with pg_engine.begin() as conn:
+        conn.execute(text("INSERT INTO tariff (id, name) VALUES (1, 't')"))
+        conn.execute(
+            text(
+                "INSERT INTO tariff_version (tariff_id, version_number, valid_from, "
+                "price_per_call, price_per_ms, price_per_gb_second, cold_start_surcharge, "
+                f"params_hash) VALUES (1, 1, '2026-01-01', 0, 0, 0, 0, '{'a' * 64}')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO tariff_version (tariff_id, version_number, valid_from, "
+                "price_per_call, price_per_ms, price_per_gb_second, cold_start_surcharge, "
+                f"params_hash) VALUES (1, 2, '2026-02-01', 0, 0, 0, 0, '{'a' * 64}')"
+            )
+        )
+
+    with pytest.raises(DBAPIError, match="tariff_version is immutable"):
+        with pg_engine.begin() as conn:
+            conn.execute(text("UPDATE tariff_version SET price_per_call = 1"))
+    with pytest.raises(DBAPIError, match="tariff_version is immutable"):
+        with pg_engine.begin() as conn:
+            conn.execute(text("DELETE FROM tariff_version WHERE version_number = 2"))
+
+    with pg_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM tariff_version")).scalar() == 2

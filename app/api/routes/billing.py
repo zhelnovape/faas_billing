@@ -7,6 +7,7 @@ from app.core.time import UtcDatetime
 from app.models import FaasFunction, Metric, TariffVersion
 from app.schemas.billing import CostRead
 from app.services.pricing import calculate_cost
+from app.services.tariff_versions import TariffHashMismatch, verify_params_hash
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 
@@ -29,6 +30,10 @@ def function_cost(
     )
     if tariff is None:
         raise HTTPException(404, "Tariff not found")
+    try:
+        verify_params_hash(tariff)
+    except TariffHashMismatch:
+        raise HTTPException(500, "Tariff version integrity check failed") from None
 
     query = select(Metric).where(Metric.function_id == function_id)
     if date_from is not None:
