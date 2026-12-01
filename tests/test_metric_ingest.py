@@ -4,9 +4,10 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.models import Client, FaasFunction, Metric, Tariff
+from app.core.time import EPOCH
+from app.models import Client, FaasFunction, Metric, Tariff, TariffVersion
 from app.schemas.metric import MetricCreate
-from app.services.metric_ingest import IngestStatus, ingest_metric
+from app.services.metric_ingest import IngestStatus, TariffVersionNotFound, ingest_metric
 
 
 def make_function(db, name="client"):
@@ -14,6 +15,14 @@ def make_function(db, name="client"):
     tariff = Tariff(name="tariff")
     db.add_all([client, tariff])
     db.flush()
+    db.add(
+        TariffVersion(
+            tariff_id=tariff.id,
+            version_number=1,
+            valid_from=EPOCH,
+            params_hash="0" * 64,
+        )
+    )
     function = FaasFunction(client_id=client.id, tariff_id=tariff.id, name="f")
     db.add(function)
     db.commit()
@@ -99,3 +108,20 @@ def test_other_integrity_errors_are_raised(sqlite_session):
 
     with pytest.raises(IntegrityError):
         ingest_metric(sqlite_session, function, broken)
+
+
+def test_metric_gets_tariff_version(sqlite_session):
+    function = make_function(sqlite_session)
+    version = sqlite_session.scalar(select(TariffVersion))
+
+    result = ingest_metric(sqlite_session, function, make_data(function))
+
+    assert result.metric.tariff_version_id == version.id
+
+
+def test_tariff_without_version_is_not_accepted(sqlite_session):
+    function = make_function(sqlite_session)
+    sqlite_session.query(TariffVersion).delete()
+
+    with pytest.raises(TariffVersionNotFound):
+        ingest_metric(sqlite_session, function, make_data(function))

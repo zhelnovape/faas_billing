@@ -1,6 +1,6 @@
 from app.core.database import get_db
 from app.main import app
-from app.models import Metric
+from app.models import Metric, TariffVersion
 
 
 def make_event(function_id, event_id="event-1", **fields):
@@ -179,3 +179,11 @@ def test_duplicate_metric_has_same_error(client, function_id):
 
     assert response.status_code == 409
     assert response.json() == {"detail": "Event already exists"}
+
+
+def test_metric_is_linked_to_tariff_version(client, function_id, db_rows):
+    client.post("/api/v1/metrics", json=make_event(function_id))
+
+    version = db_rows(TariffVersion)[0]
+
+    assert [m.tariff_version_id for m in db_rows(Metric)] == [version.id]

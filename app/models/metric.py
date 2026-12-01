@@ -26,6 +26,7 @@ class Metric(Base):
     event_id: Mapped[str] = mapped_column(String(128))
     client_id: Mapped[int] = mapped_column(ForeignKey("client.id"))
     function_id: Mapped[int] = mapped_column(ForeignKey("faas_function.id"))
+    tariff_version_id: Mapped[int] = mapped_column(ForeignKey("tariff_version.id"))
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

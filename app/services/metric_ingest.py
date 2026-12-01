@@ -5,11 +5,15 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import FaasFunction, Metric
+from app.models import FaasFunction, Metric, TariffVersion
 from app.schemas.metric import MetricCreate
 from app.services.payload_hash import HASH_VERSION, payload_hash
 
 EVENT_UNIQUE_CONSTRAINT = "uq_metric_client_id_event_id"
+
+
+class TariffVersionNotFound(Exception):
+    pass
 
 
 class IngestStatus(StrEnum):
@@ -33,7 +37,19 @@ def is_event_unique_violation(error: IntegrityError) -> bool:
     return "metric.client_id" in message and "metric.event_id" in message
 
 
+def get_tariff_version(db: Session, tariff_id: int) -> TariffVersion:
+    version = db.scalar(
+        select(TariffVersion)
+        .where(TariffVersion.tariff_id == tariff_id)
+        .order_by(TariffVersion.version_number.desc())
+    )
+    if version is None:
+        raise TariffVersionNotFound(tariff_id)
+    return version
+
+
 def ingest_metric(db: Session, function: FaasFunction, data: MetricCreate) -> IngestResult:
+    tariff_version = get_tariff_version(db, function.tariff_id)
     new_hash = payload_hash(
         data.function_id,
         data.occurred_at,
@@ -45,6 +61,7 @@ def ingest_metric(db: Session, function: FaasFunction, data: MetricCreate) -> In
     metric = Metric(
         **data.model_dump(),
         client_id=function.client_id,
+        tariff_version_id=tariff_version.id,
         payload_hash=new_hash,
         hash_version=HASH_VERSION,
     )

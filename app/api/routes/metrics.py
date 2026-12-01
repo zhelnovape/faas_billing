@@ -7,7 +7,7 @@ from app.core.time import UtcDatetime
 from app.models import FaasFunction, Metric
 from app.schemas.metric import MetricCreate, MetricRead
 from app.schemas.stats import FunctionStats
-from app.services.metric_ingest import IngestStatus, ingest_metric
+from app.services.metric_ingest import IngestStatus, TariffVersionNotFound, ingest_metric
 from app.services.metrics import get_stats
 
 router = APIRouter(prefix="/metrics", tags=["metrics"])
@@ -18,7 +18,10 @@ def create_metric(data: MetricCreate, db: Session = Depends(get_db)):
     function = db.get(FaasFunction, data.function_id)
     if function is None:
         raise HTTPException(404, "Function not found")
-    result = ingest_metric(db, function, data)
+    try:
+        result = ingest_metric(db, function, data)
+    except TariffVersionNotFound:
+        raise HTTPException(404, "Tariff not found") from None
     if result.status != IngestStatus.ACCEPTED:
         raise HTTPException(409, "Event already exists")
     db.commit()

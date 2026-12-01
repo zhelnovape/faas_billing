@@ -177,3 +177,72 @@ def test_0005_stops_when_tariff_has_several_versions(pg_alembic_config, pg_engin
             )
         ).scalar()
     assert columns == 0
+
+
+def prepare_tariff_with_metric(conn, versions):
+    conn.execute(text("INSERT INTO client (id, name) VALUES (1, 'a')"))
+    conn.execute(text("INSERT INTO tariff (id, name) VALUES (1, 't')"))
+    for number in range(1, versions + 1):
+        conn.execute(
+            text(
+                "INSERT INTO tariff_version (tariff_id, version_number, valid_from, "
+                "price_per_call, price_per_ms, price_per_gb_second, cold_start_surcharge, "
+                f"params_hash) VALUES (1, {number}, '2026-0{number}-01', 0, 0, 0, 0, '{'a' * 64}')"
+            )
+        )
+    conn.execute(
+        text("INSERT INTO faas_function (id, client_id, tariff_id, name) VALUES (10, 1, 1, 'f')")
+    )
+    conn.execute(
+        text(
+            "INSERT INTO metric (event_id, function_id, client_id, occurred_at, duration_ms, "
+            "memory_mb, is_cold_start, calls_count, payload_hash) VALUES "
+            f"('e1', 10, 1, now(), 1, 1, false, 1, '{'b' * 64}')"
+        )
+    )
+
+
+def test_0006_links_metrics_to_single_version(pg_alembic_config, pg_engine, pg_session):
+    command.downgrade(pg_alembic_config, "0005")
+    with pg_engine.begin() as conn:
+        prepare_tariff_with_metric(conn, 1)
+
+    command.upgrade(pg_alembic_config, "0006")
+
+    with pg_engine.begin() as conn:
+        linked = conn.execute(
+            text("SELECT m.tariff_version_id = v.id FROM metric m, tariff_version v")
+        ).scalar()
+        nullable = conn.execute(
+            text(
+                "SELECT is_nullable FROM information_schema.columns "
+                "WHERE table_name = 'metric' AND column_name = 'tariff_version_id'"
+            )
+        ).scalar()
+        foreign_keys = conn.execute(
+            text(
+                "SELECT count(*) FROM pg_constraint "
+                "WHERE conname = 'fk_metric_tariff_version_id_tariff_version'"
+            )
+        ).scalar()
+    assert linked is True
+    assert nullable == "NO"
+    assert foreign_keys == 1
+
+
+def test_0006_stops_when_history_is_ambiguous(pg_alembic_config, pg_engine, pg_session):
+    command.downgrade(pg_alembic_config, "0005")
+    with pg_engine.begin() as conn:
+        prepare_tariff_with_metric(conn, 2)
+
+    with pytest.raises(RuntimeError, match="not exactly one version: 1"):
+        command.upgrade(pg_alembic_config, "0006")
+
+    with pg_engine.begin() as conn:
+        columns = conn.execute(
+            text(
+                "SELECT count(*) FROM information_schema.columns "
+                "WHERE table_name = 'metric' AND column_name = 'tariff_version_id'"
+            )
+        ).scalar()
+    assert columns == 0
