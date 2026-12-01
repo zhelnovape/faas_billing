@@ -14,12 +14,13 @@ router = APIRouter(prefix="/metrics", tags=["metrics"])
 
 @router.post("", response_model=MetricRead, status_code=201)
 def create_metric(data: MetricCreate, db: Session = Depends(get_db)):
-    if db.get(FaasFunction, data.function_id) is None:
+    function = db.get(FaasFunction, data.function_id)
+    if function is None:
         raise HTTPException(404, "Function not found")
     if db.scalar(select(Metric).where(Metric.event_id == data.event_id)) is not None:
         raise HTTPException(409, "Event already exists")
 
-    metric = Metric(**data.model_dump())
+    metric = Metric(**data.model_dump(), client_id=function.client_id)
     db.add(metric)
     db.commit()
     db.refresh(metric)

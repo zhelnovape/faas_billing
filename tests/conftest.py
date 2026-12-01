@@ -13,6 +13,14 @@ from app.core.database import Base, get_db
 from app.main import app
 
 
+def make_alembic_config(url):
+    config = Config("alembic.ini")
+    config.set_main_option(
+        "sqlalchemy.url", url.render_as_string(hide_password=False).replace("%", "%%")
+    )
+    return config
+
+
 @pytest.fixture(scope="session")
 def pg_engine():
     settings = get_settings()
@@ -41,13 +49,15 @@ def pg_engine():
         conn.execute(text("DROP SCHEMA public CASCADE"))
         conn.execute(text("CREATE SCHEMA public"))
 
-    alembic_config = Config("alembic.ini")
-    url = test_url.render_as_string(hide_password=False).replace("%", "%%")
-    alembic_config.set_main_option("sqlalchemy.url", url)
-    command.upgrade(alembic_config, "head")
+    command.upgrade(make_alembic_config(test_url), "head")
 
     yield engine
     engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def pg_alembic_config(pg_engine):
+    return make_alembic_config(pg_engine.url)
 
 
 @pytest.fixture

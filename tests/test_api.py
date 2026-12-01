@@ -1,3 +1,8 @@
+from app.core.database import get_db
+from app.main import app
+from app.models import Metric
+
+
 def make_event(function_id, event_id="event-1", **fields):
     event = {
         "event_id": event_id,
@@ -104,3 +109,21 @@ def test_offset_dates_are_converted_to_utc(client, function_id):
     ).json()
 
     assert len(stats) == 1
+
+
+def get_metrics_from_db():
+    db = next(app.dependency_overrides[get_db]())
+    try:
+        return db.query(Metric).all()
+    finally:
+        db.close()
+
+
+def test_metric_client_id_is_taken_from_function(client, function_id):
+    function = client.get("/api/v1/functions").json()[0]
+
+    response = client.post("/api/v1/metrics", json=make_event(function_id, client_id=999))
+
+    assert response.status_code == 201
+    assert "client_id" not in response.json()
+    assert [m.client_id for m in get_metrics_from_db()] == [function["client_id"]]
