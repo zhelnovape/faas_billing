@@ -125,3 +125,71 @@ def test_tariff_without_version_is_not_accepted(sqlite_session):
 
     with pytest.raises(TariffVersionNotFound):
         ingest_metric(sqlite_session, function, make_data(function))
+
+
+def add_version(db, function, number, valid_from):
+    version = TariffVersion(
+        tariff_id=function.tariff_id,
+        version_number=number,
+        valid_from=valid_from,
+        params_hash="0" * 64,
+    )
+    db.add(version)
+    db.commit()
+    return version
+
+
+def version_of(db, function, event_id, occurred_at):
+    data = make_data(function, event_id, occurred_at=occurred_at)
+    return ingest_metric(db, function, data).metric.tariff_version_id
+
+
+def test_version_is_chosen_by_event_time(sqlite_session):
+    function = make_function(sqlite_session)
+    first = sqlite_session.scalar(select(TariffVersion))
+    second = add_version(sqlite_session, function, 2, datetime(2026, 11, 10, tzinfo=UTC))
+
+    before = version_of(sqlite_session, function, "e1", datetime(2026, 11, 9, 23, 59, tzinfo=UTC))
+    boundary = version_of(sqlite_session, function, "e2", datetime(2026, 11, 10, tzinfo=UTC))
+    after = version_of(sqlite_session, function, "e3", datetime(2026, 11, 20, tzinfo=UTC))
+
+    assert before == first.id
+    assert boundary == second.id
+    assert after == second.id
+
+
+def test_late_event_keeps_old_version(sqlite_session):
+    function = make_function(sqlite_session)
+    first = sqlite_session.scalar(select(TariffVersion))
+    add_version(sqlite_session, function, 2, datetime(2026, 11, 10, tzinfo=UTC))
+
+    late = version_of(sqlite_session, function, "late", datetime(2026, 11, 1, tzinfo=UTC))
+
+    assert late == first.id
+
+
+def test_repeat_after_new_version_keeps_version(sqlite_session):
+    function = make_function(sqlite_session)
+    first = sqlite_session.scalar(select(TariffVersion))
+    moment = datetime(2026, 11, 20, tzinfo=UTC)
+    original = version_of(sqlite_session, function, "e1", moment)
+    sqlite_session.commit()
+    add_version(sqlite_session, function, 2, datetime(2026, 11, 10, tzinfo=UTC))
+
+    repeat = ingest_metric(sqlite_session, function, make_data(function, "e1", occurred_at=moment))
+
+    assert original == first.id
+    assert repeat.status == IngestStatus.DUPLICATE
+    assert repeat.metric.tariff_version_id == first.id
+
+
+def test_event_before_first_version_uses_first_version(sqlite_session):
+    function = make_function(sqlite_session)
+    first = sqlite_session.scalar(select(TariffVersion))
+    first_id = first.id
+    sqlite_session.query(TariffVersion).update({"valid_from": datetime(2100, 1, 1, tzinfo=UTC)})
+    sqlite_session.commit()
+
+    result = version_of(sqlite_session, function, "e1", datetime(2026, 11, 1, tzinfo=UTC))
+
+    assert result == first_id

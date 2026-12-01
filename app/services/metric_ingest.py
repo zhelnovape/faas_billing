@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import select
@@ -37,19 +38,25 @@ def is_event_unique_violation(error: IntegrityError) -> bool:
     return "metric.client_id" in message and "metric.event_id" in message
 
 
-def get_tariff_version(db: Session, tariff_id: int) -> TariffVersion:
+def get_tariff_version(db: Session, tariff_id: int, occurred_at: datetime) -> TariffVersion:
     version = db.scalar(
         select(TariffVersion)
-        .where(TariffVersion.tariff_id == tariff_id)
-        .order_by(TariffVersion.version_number.desc())
+        .where(TariffVersion.tariff_id == tariff_id, TariffVersion.valid_from <= occurred_at)
+        .order_by(TariffVersion.valid_from.desc())
     )
+    if version is None:
+        version = db.scalar(
+            select(TariffVersion)
+            .where(TariffVersion.tariff_id == tariff_id)
+            .order_by(TariffVersion.version_number)
+        )
     if version is None:
         raise TariffVersionNotFound(tariff_id)
     return version
 
 
 def ingest_metric(db: Session, function: FaasFunction, data: MetricCreate) -> IngestResult:
-    tariff_version = get_tariff_version(db, function.tariff_id)
+    tariff_version = get_tariff_version(db, function.tariff_id, data.occurred_at)
     new_hash = payload_hash(
         data.function_id,
         data.occurred_at,

@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from threading import Barrier
 
 import pytest
@@ -9,9 +10,9 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.database import get_db
 from app.main import app
-from app.models import FaasFunction, Metric, Tariff
+from app.models import FaasFunction, Metric, Tariff, TariffVersion
 from app.services.metric_ingest import IngestStatus, ingest_metric
-from tests.test_metric_ingest import make_data, make_function
+from tests.test_metric_ingest import add_version, make_data, make_function, version_of
 
 pytestmark = pytest.mark.pg
 
@@ -124,3 +125,17 @@ def test_tariff_list_has_one_row_per_tariff(pg_engine, pg_session):
         app.dependency_overrides.clear()
 
     assert [row["price_per_call"] for row in rows] == ["2.000000000"]
+
+
+def test_version_is_chosen_by_event_time(pg_session):
+    function = make_function(pg_session)
+    first = pg_session.scalar(select(TariffVersion))
+    first_id = first.id
+    second = add_version(pg_session, function, 2, datetime(2026, 11, 10, tzinfo=UTC))
+    second_id = second.id
+
+    before = version_of(pg_session, function, "e1", datetime(2026, 11, 9, 23, 59, tzinfo=UTC))
+    boundary = version_of(pg_session, function, "e2", datetime(2026, 11, 10, tzinfo=UTC))
+
+    assert before == first_id
+    assert boundary == second_id
