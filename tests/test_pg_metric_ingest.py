@@ -2,10 +2,13 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
+from app.core.database import get_db
+from app.main import app
 from app.models import FaasFunction, Metric
 from app.services.metric_ingest import IngestStatus, ingest_metric
 from tests.test_metric_ingest import make_data, make_function
@@ -59,3 +62,37 @@ def test_other_database_errors_are_not_turned_into_duplicate(pg_session):
         ingest_metric(pg_session, foreign, make_data(function))
 
     assert error.value.orig.diag.constraint_name == "fk_metric_client_id_client"
+
+
+def test_concurrent_api_requests_are_counted_once(pg_engine, pg_session):
+    function = make_function(pg_session)
+    factory = sessionmaker(bind=pg_engine)
+    barrier = Barrier(6)
+    body = {
+        "event_id": "e1",
+        "function_id": function.id,
+        "occurred_at": "2026-11-01T10:00:00Z",
+        "duration_ms": 1000,
+        "memory_mb": 1024,
+    }
+
+    def get_test_db():
+        db = factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    def send(_):
+        barrier.wait()
+        return TestClient(app).post("/api/v1/metrics", json=body).status_code
+
+    app.dependency_overrides[get_db] = get_test_db
+    try:
+        with ThreadPoolExecutor(6) as pool:
+            codes = list(pool.map(send, range(6)))
+    finally:
+        app.dependency_overrides.clear()
+
+    assert sorted(codes) == [201, 409, 409, 409, 409, 409]
+    assert pg_session.scalar(select(func.count()).select_from(Metric)) == 1

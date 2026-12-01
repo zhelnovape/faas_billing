@@ -7,8 +7,8 @@ from app.core.time import UtcDatetime
 from app.models import FaasFunction, Metric
 from app.schemas.metric import MetricCreate, MetricRead
 from app.schemas.stats import FunctionStats
+from app.services.metric_ingest import IngestStatus, ingest_metric
 from app.services.metrics import get_stats
-from app.services.payload_hash import HASH_VERSION, payload_hash
 
 router = APIRouter(prefix="/metrics", tags=["metrics"])
 
@@ -18,29 +18,12 @@ def create_metric(data: MetricCreate, db: Session = Depends(get_db)):
     function = db.get(FaasFunction, data.function_id)
     if function is None:
         raise HTTPException(404, "Function not found")
-    existing = select(Metric).where(
-        Metric.client_id == function.client_id, Metric.event_id == data.event_id
-    )
-    if db.scalar(existing) is not None:
+    result = ingest_metric(db, function, data)
+    if result.status != IngestStatus.ACCEPTED:
         raise HTTPException(409, "Event already exists")
-
-    metric = Metric(
-        **data.model_dump(),
-        client_id=function.client_id,
-        payload_hash=payload_hash(
-            data.function_id,
-            data.occurred_at,
-            data.calls_count,
-            data.duration_ms,
-            data.memory_mb,
-            data.is_cold_start,
-        ),
-        hash_version=HASH_VERSION,
-    )
-    db.add(metric)
     db.commit()
-    db.refresh(metric)
-    return metric
+    db.refresh(result.metric)
+    return result.metric
 
 
 @router.get("", response_model=list[MetricRead])

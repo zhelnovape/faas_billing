@@ -160,3 +160,22 @@ def test_metric_payload_hash_is_saved(client, function_id):
     assert len(first.payload_hash) == 64
     assert first.payload_hash == second.payload_hash
     assert first.hash_version == 1
+
+
+def test_conflicting_metric_rejected_with_same_error(client, function_id):
+    client.post("/api/v1/metrics", json=make_event(function_id))
+
+    response = client.post("/api/v1/metrics", json=make_event(function_id, duration_ms=2000))
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Event already exists"}
+    assert [m.duration_ms for m in get_metrics_from_db()] == [1000]
+
+
+def test_duplicate_metric_has_same_error(client, function_id):
+    client.post("/api/v1/metrics", json=make_event(function_id))
+
+    response = client.post("/api/v1/metrics", json=make_event(function_id))
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Event already exists"}
