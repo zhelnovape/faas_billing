@@ -17,7 +17,10 @@ def create_metric(data: MetricCreate, db: Session = Depends(get_db)):
     function = db.get(FaasFunction, data.function_id)
     if function is None:
         raise HTTPException(404, "Function not found")
-    if db.scalar(select(Metric).where(Metric.event_id == data.event_id)) is not None:
+    existing = select(Metric).where(
+        Metric.client_id == function.client_id, Metric.event_id == data.event_id
+    )
+    if db.scalar(existing) is not None:
         raise HTTPException(409, "Event already exists")
 
     metric = Metric(**data.model_dump(), client_id=function.client_id)

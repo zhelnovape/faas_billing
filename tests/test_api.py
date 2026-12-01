@@ -127,3 +127,25 @@ def test_metric_client_id_is_taken_from_function(client, function_id):
     assert response.status_code == 201
     assert "client_id" not in response.json()
     assert [m.client_id for m in get_metrics_from_db()] == [function["client_id"]]
+
+
+def create_function(client, name, tariff_id):
+    client_id = client.post("/api/v1/clients", json={"name": name}).json()["id"]
+    response = client.post(
+        "/api/v1/functions", json={"client_id": client_id, "tariff_id": tariff_id, "name": name}
+    )
+    return response.json()["id"]
+
+
+def test_same_event_id_for_different_clients(client, function_id):
+    tariff_id = client.get("/api/v1/functions").json()[0]["tariff_id"]
+    other_function_id = create_function(client, "Other client", tariff_id)
+
+    first = client.post("/api/v1/metrics", json=make_event(function_id))
+    second = client.post("/api/v1/metrics", json=make_event(other_function_id))
+    repeat = client.post("/api/v1/metrics", json=make_event(other_function_id))
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert repeat.status_code == 409
+    assert len(client.get("/api/v1/metrics").json()) == 2

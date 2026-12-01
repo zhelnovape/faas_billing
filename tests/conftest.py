@@ -55,9 +55,11 @@ def pg_engine():
     engine.dispose()
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def pg_alembic_config(pg_engine):
-    return make_alembic_config(pg_engine.url)
+    config = make_alembic_config(pg_engine.url)
+    yield config
+    command.upgrade(config, "head")
 
 
 @pytest.fixture

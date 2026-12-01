@@ -1,8 +1,17 @@
 import pytest
 from alembic import command
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 pytestmark = pytest.mark.pg
+
+
+def insert_metric(function_id, client_id, event_id):
+    return (
+        "INSERT INTO metric (event_id, function_id, client_id, occurred_at, duration_ms, "
+        f"memory_mb, is_cold_start, calls_count) VALUES ('{event_id}', {function_id}, "
+        f"{client_id}, now(), 1, 1, false, 1)"
+    )
 
 
 def test_0002_fills_metric_client_id(pg_alembic_config, pg_engine, pg_session):
@@ -43,3 +52,33 @@ def test_0002_fills_metric_client_id(pg_alembic_config, pg_engine, pg_session):
     assert rows == [("e1", 1), ("e2", 2)]
     assert nullable == "NO"
     assert foreign_key == 1
+
+
+def test_0003_unique_per_client_and_event(pg_alembic_config, pg_engine, pg_session):
+    command.downgrade(pg_alembic_config, "0002")
+    with pg_engine.begin() as conn:
+        conn.execute(text("INSERT INTO client (id, name) VALUES (1, 'a'), (2, 'b')"))
+        conn.execute(text("INSERT INTO tariff (id, name) VALUES (1, 't')"))
+        conn.execute(
+            text(
+                "INSERT INTO faas_function (id, client_id, tariff_id, name) "
+                "VALUES (10, 1, 1, 'f1'), (20, 2, 1, 'f2')"
+            )
+        )
+        conn.execute(text(insert_metric(10, 1, "e1")))
+
+    command.upgrade(pg_alembic_config, "0003")
+
+    with pg_engine.begin() as conn:
+        names = set(
+            conn.execute(
+                text("SELECT conname FROM pg_constraint WHERE conrelid = 'metric'::regclass")
+            ).scalars()
+        )
+        conn.execute(text(insert_metric(20, 2, "e1")))
+    assert "uq_metric_client_id_event_id" in names
+    assert "metric_event_id_key" not in names
+
+    with pytest.raises(IntegrityError, match="uq_metric_client_id_event_id"):
+        with pg_engine.begin() as conn:
+            conn.execute(text(insert_metric(10, 1, "e1")))

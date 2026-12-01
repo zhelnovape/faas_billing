@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, String, func
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, BigIntPK
@@ -8,9 +8,12 @@ from app.core.database import Base, BigIntPK
 
 class Metric(Base):
     __tablename__ = "metric"
+    __table_args__ = (
+        UniqueConstraint("client_id", "event_id", name="uq_metric_client_id_event_id"),
+    )
 
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
-    event_id: Mapped[str] = mapped_column(String(128), unique=True)
+    event_id: Mapped[str] = mapped_column(String(128))
     client_id: Mapped[int] = mapped_column(ForeignKey("client.id"))
     function_id: Mapped[int] = mapped_column(ForeignKey("faas_function.id"))
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
