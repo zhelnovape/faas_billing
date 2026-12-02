@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.time import EPOCH, UtcDatetime
 
@@ -22,3 +22,27 @@ class TariffCreate(TariffBase):
 
 class TariffRead(TariffBase):
     id: int
+
+
+class TariffVersionCreate(BaseModel):
+    price_per_call: Decimal = Field(ge=0)
+    price_per_ms: Decimal = Field(ge=0)
+    price_per_gb_second: Decimal = Field(ge=0)
+    cold_start_surcharge: Decimal = Field(ge=0)
+    valid_from: UtcDatetime = Field(
+        description="Начало действия версии: позже последней версии и не в прошлом"
+    )
+
+
+class TariffVersionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tariff_id: int
+    version_number: int
+    valid_from: UtcDatetime
+    price_per_call: Decimal
+    price_per_ms: Decimal
+    price_per_gb_second: Decimal
+    cold_start_surcharge: Decimal
+    params_hash: str

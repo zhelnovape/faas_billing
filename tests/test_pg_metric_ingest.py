@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 
 import pytest
@@ -139,3 +139,66 @@ def test_version_is_chosen_by_event_time(pg_session):
 
     assert before == first_id
     assert boundary == second_id
+
+
+def test_concurrent_publication_creates_one_version(pg_engine, pg_session):
+    factory = sessionmaker(bind=pg_engine)
+    barrier = Barrier(6)
+
+    def get_test_db():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = get_test_db
+    try:
+        tariff_id = TestClient(app).post("/api/v1/tariffs", json={"name": "t"}).json()["id"]
+        body = {
+            "price_per_call": "1",
+            "price_per_ms": "1",
+            "price_per_gb_second": "1",
+            "cold_start_surcharge": "1",
+            "valid_from": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        }
+
+        def publish(_):
+            barrier.wait()
+            return TestClient(app).post(f"/api/v1/tariffs/{tariff_id}/versions", json=body)
+
+        with ThreadPoolExecutor(6) as pool:
+            responses = list(pool.map(publish, range(6)))
+    finally:
+        app.dependency_overrides.clear()
+
+    assert sorted(r.status_code for r in responses) == [201, 409, 409, 409, 409, 409]
+    numbers = pg_session.scalars(select(TariffVersion.version_number).order_by("version_number"))
+    assert list(numbers) == [1, 2]
+
+
+def test_publication_numbers_follow_history(pg_engine, pg_session):
+    factory = sessionmaker(bind=pg_engine)
+
+    def get_test_db():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = get_test_db
+    try:
+        http = TestClient(app)
+        tariff_id = http.post("/api/v1/tariffs", json={"name": "t"}).json()["id"]
+        numbers = []
+        for days in (1, 2, 3):
+            body = {
+                "price_per_call": "1",
+                "price_per_ms": "1",
+                "price_per_gb_second": "1",
+                "cold_start_surcharge": "1",
+                "valid_from": (datetime.now(UTC) + timedelta(days=days)).isoformat(),
+            }
+            response = http.post(f"/api/v1/tariffs/{tariff_id}/versions", json=body)
+            numbers.append(response.json()["version_number"])
+        listing = http.get(f"/api/v1/tariffs/{tariff_id}/versions").json()
+    finally:
+        app.dependency_overrides.clear()
+
+    assert numbers == [2, 3, 4]
+    assert [v["version_number"] for v in listing] == [1, 2, 3, 4]
