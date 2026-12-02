@@ -1,3 +1,5 @@
+from collections import defaultdict
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -6,7 +8,7 @@ from app.core.database import get_db
 from app.core.time import UtcDatetime
 from app.models import FaasFunction, Metric, TariffVersion
 from app.schemas.billing import CostRead
-from app.services.pricing import calculate_cost
+from app.services.pricing import calculate_cost, calculate_cost_by_versions
 from app.services.tariff_versions import TariffHashMismatch, verify_params_hash
 
 router = APIRouter(prefix="/billing", tags=["billing"])
@@ -23,17 +25,13 @@ def function_cost(
     if function is None:
         raise HTTPException(404, "Function not found")
 
-    tariff = db.scalar(
+    latest = db.scalar(
         select(TariffVersion)
         .where(TariffVersion.tariff_id == function.tariff_id)
         .order_by(TariffVersion.version_number.desc())
     )
-    if tariff is None:
+    if latest is None:
         raise HTTPException(404, "Tariff not found")
-    try:
-        verify_params_hash(tariff)
-    except TariffHashMismatch:
-        raise HTTPException(500, "Tariff version integrity check failed") from None
 
     query = select(Metric).where(Metric.function_id == function_id)
     if date_from is not None:
@@ -42,8 +40,19 @@ def function_cost(
         query = query.where(Metric.occurred_at < date_to)
     metrics = db.scalars(query).all()
 
-    return CostRead(
-        function_id=function_id,
-        tariff_id=function.tariff_id,
-        **calculate_cost(metrics, tariff),
-    )
+    by_version = defaultdict(list)
+    for metric in metrics:
+        by_version[metric.tariff_version_id].append(metric)
+    versions = db.scalars(select(TariffVersion).where(TariffVersion.id.in_(list(by_version)))).all()
+    try:
+        for version in versions:
+            verify_params_hash(version)
+    except TariffHashMismatch:
+        raise HTTPException(500, "Tariff version integrity check failed") from None
+
+    if metrics:
+        cost = calculate_cost_by_versions([(by_version[v.id], v) for v in versions])
+    else:
+        cost = calculate_cost([], latest)
+
+    return CostRead(function_id=function_id, tariff_id=function.tariff_id, **cost)

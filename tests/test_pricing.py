@@ -5,6 +5,7 @@ from app.services.pricing import (
     EventUsage,
     Prices,
     calculate_cost,
+    calculate_cost_by_versions,
     gb_seconds,
     mb_ms_to_gb_seconds,
     price_events,
@@ -180,3 +181,43 @@ def test_actual_and_billable_gb_seconds_differ():
     assert price_events([EventUsage(1, 50, 64, False)], only_prices())["gb_seconds"] == Decimal(
         "0.0125"
     )
+
+
+def make_tariff_version(price_per_call):
+    return TariffVersion(
+        price_per_call=Decimal(price_per_call),
+        price_per_ms=Decimal(0),
+        price_per_gb_second=Decimal(0),
+        cold_start_surcharge=Decimal(0),
+    )
+
+
+def test_cost_by_versions_sums_each_version_with_its_prices():
+    groups = [
+        ([make_metric(100, 128, calls_count=2)], make_tariff_version("0.01")),
+        ([make_metric(100, 128, calls_count=3, is_cold_start=True)], make_tariff_version("0.02")),
+    ]
+
+    cost = calculate_cost_by_versions(groups)
+
+    assert cost["calls_count"] == 5
+    assert cost["billable_duration_ms"] == 200
+    assert cost["gb_seconds"] == Decimal("0.025")
+    assert cost["cold_starts"] == 1
+    assert cost["calls_cost"] == Decimal("0.080000")
+    assert cost["total_cost"] == Decimal("0.080000")
+
+
+def test_cost_by_versions_adds_rounded_items():
+    groups = [
+        ([make_metric(100, 128)], make_tariff_version("0.0000005")),
+        ([make_metric(100, 128)], make_tariff_version("0.0000005")),
+    ]
+
+    assert calculate_cost_by_versions(groups)["calls_cost"] == Decimal("0.000002")
+
+
+def test_cost_by_single_version_equals_plain_cost():
+    metrics = [make_metric(1000, 1024, calls_count=3, is_cold_start=True)]
+
+    assert calculate_cost_by_versions([(metrics, TARIFF)]) == calculate_cost(metrics, TARIFF)

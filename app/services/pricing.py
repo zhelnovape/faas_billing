@@ -93,3 +93,12 @@ def calculate_cost(metrics: list[Metric], tariff: TariffVersion) -> dict:
         tariff.cold_start_surcharge,
     )
     return price_events(events, prices)
+
+
+def merge_costs(parts: list[dict]) -> dict:
+    with localcontext(CALC_CONTEXT):
+        return {key: sum((part[key] for part in parts), type(parts[0][key])(0)) for key in parts[0]}
+
+
+def calculate_cost_by_versions(groups: list[tuple[list[Metric], TariffVersion]]) -> dict:
+    return merge_costs([calculate_cost(metrics, version) for metrics, version in groups])
