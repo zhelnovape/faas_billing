@@ -275,3 +275,28 @@ def test_0007_forbids_changing_tariff_versions(pg_engine, pg_session):
 
     with pg_engine.begin() as conn:
         assert conn.execute(text("SELECT count(*) FROM tariff_version")).scalar() == 2
+
+
+def test_0008_audit_log_is_append_only(pg_alembic_config, pg_engine, pg_session):
+    command.downgrade(pg_alembic_config, "0007")
+    command.upgrade(pg_alembic_config, "0008")
+    with pg_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO audit_log (actor, action, entity_type, details) "
+                "VALUES ('system', 'TEST', 'client', '{\"a\": 1}')"
+            )
+        )
+
+    with pytest.raises(DBAPIError, match="audit_log is append-only"):
+        with pg_engine.begin() as conn:
+            conn.execute(text("UPDATE audit_log SET actor = 'x'"))
+    with pytest.raises(DBAPIError, match="audit_log is append-only"):
+        with pg_engine.begin() as conn:
+            conn.execute(text("DELETE FROM audit_log"))
+
+    with pg_engine.begin() as conn:
+        row = conn.execute(text("SELECT actor, ts, details FROM audit_log")).one()
+    assert row.actor == "system"
+    assert row.ts is not None
+    assert row.details == {"a": 1}
