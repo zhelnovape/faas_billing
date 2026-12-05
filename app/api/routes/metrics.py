@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -32,10 +32,22 @@ def create_metric(data: MetricCreate, db: Session = Depends(get_db)):
 
 
 @router.get("", response_model=list[MetricRead])
-def list_metrics(function_id: int | None = None, db: Session = Depends(get_db)):
-    query = select(Metric).order_by(Metric.occurred_at.desc())
+def list_metrics(
+    function_id: int | None = None,
+    date_from: UtcDatetime | None = None,
+    date_to: UtcDatetime | None = None,
+    limit: int | None = Query(default=None, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    query = select(Metric).order_by(Metric.occurred_at.desc(), Metric.id.desc())
     if function_id is not None:
         query = query.where(Metric.function_id == function_id)
+    if date_from is not None:
+        query = query.where(Metric.occurred_at >= date_from)
+    if date_to is not None:
+        query = query.where(Metric.occurred_at < date_to)
+    if limit is not None:
+        query = query.limit(limit)
     return db.scalars(query).all()
 
 
