@@ -202,3 +202,31 @@ def test_publication_numbers_follow_history(pg_engine, pg_session):
 
     assert numbers == [2, 3, 4]
     assert [v["version_number"] for v in listing] == [1, 2, 3, 4]
+
+
+def test_audit_records_are_written_with_actions(pg_engine, pg_session):
+    factory = sessionmaker(bind=pg_engine)
+
+    def get_test_db():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = get_test_db
+    try:
+        http = TestClient(app)
+        client_id = http.post("/api/v1/clients", json={"name": "c"}).json()["id"]
+        tariff_id = http.post("/api/v1/tariffs", json={"name": "t"}).json()["id"]
+        http.post(
+            "/api/v1/functions", json={"client_id": client_id, "tariff_id": tariff_id, "name": "f"}
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    rows = pg_session.execute(text("SELECT action, actor FROM audit_log ORDER BY id")).all()
+    assert [row.action for row in rows] == [
+        "CLIENT_CREATED",
+        "TARIFF_CREATED",
+        "TARIFF_VERSION_CREATED",
+        "FUNCTION_CREATED",
+    ]
+    assert {row.actor for row in rows} == {"system"}

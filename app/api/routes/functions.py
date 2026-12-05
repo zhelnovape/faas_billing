@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models import Client, FaasFunction, Tariff
 from app.schemas.function import FunctionCreate, FunctionRead
+from app.services.audit import record_audit
 
 router = APIRouter(prefix="/functions", tags=["functions"])
 
@@ -18,6 +19,8 @@ def create_function(data: FunctionCreate, db: Session = Depends(get_db)):
 
     function = FaasFunction(**data.model_dump())
     db.add(function)
+    db.flush()
+    record_audit(db, "FUNCTION_CREATED", "function", function.id, data.model_dump())
     db.commit()
     db.refresh(function)
     return function

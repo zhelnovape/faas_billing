@@ -14,9 +14,25 @@ from app.schemas.tariff import (
     TariffVersionCreate,
     TariffVersionRead,
 )
+from app.services.audit import record_audit
 from app.services.params_hash import params_hash
 
 router = APIRouter(prefix="/tariffs", tags=["tariffs"])
+
+
+def record_version_audit(db: Session, version: TariffVersion) -> None:
+    record_audit(
+        db,
+        "TARIFF_VERSION_CREATED",
+        "tariff_version",
+        version.id,
+        {
+            "tariff_id": version.tariff_id,
+            "version_number": version.version_number,
+            "valid_from": version.valid_from.isoformat(),
+            "params_hash": version.params_hash,
+        },
+    )
 
 
 def to_read(tariff: Tariff, version: TariffVersion) -> TariffRead:
@@ -45,6 +61,9 @@ def create_tariff(data: TariffCreate, db: Session = Depends(get_db)):
         **prices,
     )
     db.add(version)
+    db.flush()
+    record_audit(db, "TARIFF_CREATED", "tariff", tariff.id, {"name": tariff.name})
+    record_version_audit(db, version)
     db.commit()
     return to_read(tariff, version)
 
@@ -112,6 +131,8 @@ def publish_version(tariff_id: int, data: TariffVersionCreate, db: Session = Dep
     )
     db.add(version)
     try:
+        db.flush()
+        record_version_audit(db, version)
         db.commit()
     except IntegrityError as error:
         db.rollback()
