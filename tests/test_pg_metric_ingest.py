@@ -230,3 +230,33 @@ def test_audit_records_are_written_with_actions(pg_engine, pg_session):
         "FUNCTION_CREATED",
     ]
     assert {row.actor for row in rows} == {"system"}
+
+
+def test_conflict_and_hash_mismatch_are_persisted(pg_engine, pg_session):
+    factory = sessionmaker(bind=pg_engine)
+    function = make_function(pg_session)
+    body = {
+        "event_id": "e1",
+        "function_id": function.id,
+        "occurred_at": "2026-11-01T10:00:00Z",
+        "duration_ms": 1000,
+        "memory_mb": 1024,
+    }
+
+    def get_test_db():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = get_test_db
+    try:
+        http = TestClient(app)
+        http.post("/api/v1/metrics", json=body)
+        conflict = http.post("/api/v1/metrics", json={**body, "duration_ms": 2000})
+        cost = http.get(f"/api/v1/billing/functions/{function.id}/cost")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert conflict.status_code == 409
+    assert cost.status_code == 500
+    rows = pg_session.execute(text("SELECT action FROM audit_log ORDER BY id")).scalars()
+    assert list(rows) == ["EVENT_CONFLICT", "HASH_MISMATCH"]

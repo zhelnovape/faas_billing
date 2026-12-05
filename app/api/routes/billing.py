@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.core.time import UtcDatetime
 from app.models import FaasFunction, Metric, TariffVersion
 from app.schemas.billing import CostRead
+from app.services.audit import record_audit
 from app.services.pricing import calculate_cost, calculate_cost_by_versions
 from app.services.tariff_versions import TariffHashMismatch, verify_params_hash
 
@@ -47,7 +48,20 @@ def function_cost(
     try:
         for version in versions:
             verify_params_hash(version)
-    except TariffHashMismatch:
+    except TariffHashMismatch as error:
+        db.rollback()
+        record_audit(
+            db,
+            "HASH_MISMATCH",
+            "tariff_version",
+            error.version_id,
+            {
+                "function_id": function_id,
+                "stored_hash": error.stored_hash,
+                "expected_hash": error.expected_hash,
+            },
+        )
+        db.commit()
         raise HTTPException(500, "Tariff version integrity check failed") from None
 
     if metrics:

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models import FaasFunction, Metric, TariffVersion
 from app.schemas.metric import MetricCreate
+from app.services.audit import record_audit
 from app.services.payload_hash import HASH_VERSION, payload_hash
 
 EVENT_UNIQUE_CONSTRAINT = "uq_metric_client_id_event_id"
@@ -88,5 +89,17 @@ def ingest_metric(db: Session, function: FaasFunction, data: MetricCreate) -> In
             raise
         if existing.payload_hash == new_hash:
             return IngestResult(IngestStatus.DUPLICATE, existing)
+        record_audit(
+            db,
+            "EVENT_CONFLICT",
+            "metric",
+            existing.id,
+            {
+                "client_id": function.client_id,
+                "event_id": data.event_id,
+                "stored_hash": existing.payload_hash,
+                "received_hash": new_hash,
+            },
+        )
         return IngestResult(IngestStatus.CONFLICT, existing)
     return IngestResult(IngestStatus.ACCEPTED, metric)

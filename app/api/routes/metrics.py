@@ -22,6 +22,8 @@ def create_metric(data: MetricCreate, db: Session = Depends(get_db)):
         result = ingest_metric(db, function, data)
     except TariffVersionNotFound:
         raise HTTPException(404, "Tariff not found") from None
+    if result.status == IngestStatus.CONFLICT:
+        db.commit()
     if result.status != IngestStatus.ACCEPTED:
         raise HTTPException(409, "Event already exists")
     db.commit()
