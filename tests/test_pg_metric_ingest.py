@@ -253,6 +253,10 @@ def test_conflict_and_hash_mismatch_are_persisted(pg_engine, pg_session):
         http.post("/api/v1/metrics", json=body)
         conflict = http.post("/api/v1/metrics", json={**body, "duration_ms": 2000})
         cost = http.get(f"/api/v1/billing/functions/{function.id}/cost")
+        log = http.get(
+            "/api/v1/audit-log",
+            params={"action": "EVENT_CONFLICT", "date_from": "2020-01-01T00:00:00Z"},
+        )
     finally:
         app.dependency_overrides.clear()
 
@@ -260,3 +264,4 @@ def test_conflict_and_hash_mismatch_are_persisted(pg_engine, pg_session):
     assert cost.status_code == 500
     rows = pg_session.execute(text("SELECT action FROM audit_log ORDER BY id")).scalars()
     assert list(rows) == ["EVENT_CONFLICT", "HASH_MISMATCH"]
+    assert [item["details"]["event_id"] for item in log.json()] == ["e1"]
