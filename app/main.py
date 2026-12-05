@@ -2,10 +2,12 @@ from fastapi import FastAPI
 
 from app.api.routes import audit, billing, clients, functions, health, metrics, tariffs
 from app.core.config import get_settings
+from app.core.request_id import request_id_middleware
 
 settings = get_settings()
 
 app = FastAPI(title=settings.app_name, debug=settings.debug)
+app.middleware("http")(request_id_middleware)
 app.include_router(health.router)
 app.include_router(clients.router, prefix="/api/v1")
 app.include_router(tariffs.router, prefix="/api/v1")

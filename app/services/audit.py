@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
 
+from app.core.request_id import request_id_var
 from app.models import AuditLog
 
 SYSTEM_ACTOR = "system"
@@ -20,7 +21,7 @@ def record_audit(
         entity_type=entity_type,
         entity_id=entity_id,
         details=details,
-        request_id=request_id,
+        request_id=request_id or request_id_var.get(),
     )
     db.add(entry)
     return entry
