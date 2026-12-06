@@ -355,3 +355,30 @@ def test_batch_with_calls_count_saves_nothing(client, function_id):
 
     assert response.status_code == 422
     assert client.get("/api/v1/metrics").json() == []
+
+
+def test_metrics_list_pagination(client, function_id):
+    for i in range(5):
+        client.post("/api/v1/metrics", json=make_event(function_id, f"e{i}"))
+
+    first = client.get("/api/v1/metrics", params={"limit": 2}).json()
+    second = client.get("/api/v1/metrics", params={"limit": 2, "offset": 2}).json()
+    last = client.get("/api/v1/metrics", params={"limit": 2, "offset": 4}).json()
+
+    assert [len(first), len(second), len(last)] == [2, 2, 1]
+    ids = [item["id"] for item in first + second + last]
+    assert ids == sorted(ids, reverse=True)
+    assert client.get("/api/v1/metrics", params={"offset": 5}).json() == []
+
+
+def test_metrics_list_default_limit(client, function_id):
+    events = [make_event(function_id, f"e{i}") for i in range(101)]
+    client.post("/api/v1/metrics/batch", json={"events": events})
+
+    assert len(client.get("/api/v1/metrics").json()) == 100
+    assert len(client.get("/api/v1/metrics", params={"limit": 1000}).json()) == 101
+
+
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 1001}, {"offset": -1}])
+def test_metrics_list_rejects_bad_paging(client, params):
+    assert client.get("/api/v1/metrics", params=params).status_code == 422

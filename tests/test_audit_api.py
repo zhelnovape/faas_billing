@@ -65,6 +65,8 @@ def test_audit_log_returns_newest_first(client, function_id):
         ({"date_from": "2026-11-02T12:00:00Z"}, [3, 2]),
         ({"date_to": "2026-11-02T12:00:00Z"}, [1]),
         ({"limit": 2}, [3, 2]),
+        ({"limit": 2, "offset": 1}, [2, 1]),
+        ({"offset": 3}, []),
     ],
 )
 def test_audit_log_filters(client, records, params, expected):
@@ -81,6 +83,21 @@ def test_default_limit(client):
 @pytest.mark.parametrize("limit", [0, 501])
 def test_limit_is_bounded(client, limit):
     assert client.get(URL, params={"limit": limit}).status_code == 422
+
+
+def test_negative_offset_is_rejected(client):
+    assert client.get(URL, params={"offset": -1}).status_code == 422
+
+
+def test_pages_do_not_overlap(client):
+    add_records(*[(1, "CLIENT_CREATED", "client", i) for i in range(5)])
+
+    first = client.get(URL, params={"limit": 3}).json()
+    second = client.get(URL, params={"limit": 3, "offset": 3}).json()
+
+    assert len(first) == 3
+    assert len(second) == 2
+    assert not {item["id"] for item in first} & {item["id"] for item in second}
 
 
 @pytest.mark.parametrize("method", ["post", "put", "patch", "delete"])

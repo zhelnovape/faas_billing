@@ -78,7 +78,8 @@ def list_metrics(
     function_id: int | None = None,
     date_from: UtcDatetime | None = None,
     date_to: UtcDatetime | None = None,
-    limit: int | None = Query(default=None, ge=1, le=1000),
+    limit: int = Query(default=100, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
     query = select(Metric).order_by(Metric.occurred_at.desc(), Metric.id.desc())
@@ -88,9 +89,7 @@ def list_metrics(
         query = query.where(Metric.occurred_at >= date_from)
     if date_to is not None:
         query = query.where(Metric.occurred_at < date_to)
-    if limit is not None:
-        query = query.limit(limit)
-    return db.scalars(query).all()
+    return db.scalars(query.limit(limit).offset(offset)).all()
 
 
 @router.get("/stats", response_model=list[FunctionStats])
