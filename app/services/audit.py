@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
 
-from app.core.request_id import request_id_var
+from app.middleware.request_id import request_id_var
 from app.models import AuditLog
 
 SYSTEM_ACTOR = "system"

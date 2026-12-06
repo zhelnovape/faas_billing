@@ -96,6 +96,9 @@ faas_billing-backend/
 │   ├── core/
 │   │   ├── config.py           # настройки из переменных окружения / .env
 │   │   └── database.py         # engine, SessionLocal, Base, зависимость get_db
+│   ├── middleware/
+│   │   ├── request_id.py       # X-Request-Id и логирование запросов
+│   │   └── body_limit.py       # ограничение размера тела запроса
 │   ├── models/                 # SQLAlchemy-модели (таблицы)
 │   │   ├── client.py           # Client
 │   │   ├── tariff.py           # Tariff + TariffVersion (версионирование цен)
