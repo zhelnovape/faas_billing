@@ -11,10 +11,10 @@ def make_hash(**changes):
     values = {
         "function_id": 1,
         "occurred_at": MOMENT,
-        "calls_count": 1,
         "duration_ms": 1000,
         "memory_mb": 1024,
         "is_cold_start": False,
+        "extra_metrics": {},
     }
     values.update(changes)
     return payload_hash(**values)
@@ -22,7 +22,7 @@ def make_hash(**changes):
 
 def test_known_vector():
     canonical = (
-        '{"calls_count":1,"duration_ms":1000,"function_id":1,"is_cold_start":false,'
+        '{"duration_ms":1000,"extra_metrics":{},"function_id":1,"is_cold_start":false,'
         '"memory_mb":1024,"occurred_at":"2026-11-01T10:00:00.000Z"}'
     )
 
@@ -48,7 +48,7 @@ def test_each_significant_field_changes_hash():
     base = make_hash()
 
     assert make_hash(function_id=2) != base
-    assert make_hash(calls_count=2) != base
+    assert make_hash(extra_metrics={"gpu_ms": 5.0}) != base
     assert make_hash(duration_ms=1001) != base
     assert make_hash(memory_mb=512) != base
     assert make_hash(is_cold_start=True) != base
@@ -64,12 +64,21 @@ def test_defaults_give_same_hash_as_explicit_values():
         occurred_at=MOMENT,
         duration_ms=1000,
         memory_mb=1024,
-        calls_count=1,
         is_cold_start=False,
+        extra_metrics={},
     )
-    values = ("function_id", "occurred_at", "calls_count", "duration_ms", "memory_mb")
+    values = ("function_id", "occurred_at", "duration_ms", "memory_mb")
 
     def hash_of(data):
-        return payload_hash(*(getattr(data, name) for name in values), data.is_cold_start)
+        return payload_hash(
+            *(getattr(data, name) for name in values), data.is_cold_start, data.extra_metrics
+        )
 
     assert hash_of(short) == hash_of(full)
+
+
+def test_extra_metrics_key_order_does_not_change_hash():
+    first = make_hash(extra_metrics={"a": 1.0, "b": 2.0})
+    second = make_hash(extra_metrics={"b": 2.0, "a": 1.0})
+
+    assert first == second

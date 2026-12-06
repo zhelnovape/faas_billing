@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 class CostRead(BaseModel):
     function_id: int
     tariff_id: int
-    calls_count: int = Field(description="Сумма calls_count событий")
+    events_count: int = Field(description="Число событий; одно событие — один вызов")
     billable_duration_ms: int = Field(
         description="Оплачиваемая длительность: сумма max(duration_ms, 100) по событиям"
     )

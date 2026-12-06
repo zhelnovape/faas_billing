@@ -48,7 +48,7 @@ def test_events_in_different_versions_are_priced_separately(client):
 
     cost = get_cost(client, function_id)
 
-    assert cost["calls_count"] == 2
+    assert cost["events_count"] == 2
     assert Decimal(cost["calls_cost"]) == Decimal("3")
 
 
@@ -97,4 +97,4 @@ def test_cost_without_metrics_is_zero(client):
     cost = get_cost(client, function_id)
 
     assert Decimal(cost["total_cost"]) == 0
-    assert cost["calls_count"] == 0
+    assert cost["events_count"] == 0

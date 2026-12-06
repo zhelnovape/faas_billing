@@ -1,3 +1,4 @@
+import hashlib
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -7,7 +8,6 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.services.params_hash import params_hash
-from app.services.payload_hash import payload_hash
 
 pytestmark = pytest.mark.pg
 
@@ -119,9 +119,11 @@ def test_0004_fills_payload_hash(pg_alembic_config, pg_engine, pg_session):
                 "WHERE table_name = 'metric' AND column_name = 'payload_hash'"
             )
         ).scalar()
-    expected = payload_hash(
-        10, datetime(2026, 11, 1, 10, 0, 0, 123456, tzinfo=UTC), 2, 1000, 1024, True
+    canonical = (
+        '{"calls_count":2,"duration_ms":1000,"function_id":10,"is_cold_start":true,'
+        '"memory_mb":1024,"occurred_at":"2026-11-01T10:00:00.123Z"}'
     )
+    expected = hashlib.sha256(canonical.encode()).hexdigest()
     assert row == (expected, 1)
     assert nullable == "NO"
 
@@ -300,3 +302,66 @@ def test_0008_audit_log_is_append_only(pg_alembic_config, pg_engine, pg_session)
     assert row.actor == "system"
     assert row.ts is not None
     assert row.details == {"a": 1}
+
+
+def insert_metric_with_calls(conn, calls_count):
+    conn.execute(text("INSERT INTO client (id, name) VALUES (1, 'a')"))
+    conn.execute(text("INSERT INTO tariff (id, name) VALUES (1, 't')"))
+    conn.execute(
+        text(
+            "INSERT INTO tariff_version (tariff_id, version_number, valid_from, price_per_call, "
+            "price_per_ms, price_per_gb_second, cold_start_surcharge, params_hash) "
+            f"VALUES (1, 1, now(), 0, 0, 0, 0, '{'a' * 64}')"
+        )
+    )
+    conn.execute(
+        text("INSERT INTO faas_function (id, client_id, tariff_id, name) VALUES (10, 1, 1, 'f')")
+    )
+    conn.execute(
+        text(
+            "INSERT INTO metric (event_id, function_id, client_id, tariff_version_id, occurred_at, "
+            "duration_ms, memory_mb, is_cold_start, calls_count, payload_hash) VALUES "
+            f"('e1', 10, 1, 1, '2026-11-01 10:00:00+00', 1000, 1024, true, {calls_count}, "
+            f"'{'b' * 64}')"
+        )
+    )
+
+
+def test_0009_replaces_calls_count_with_extra_metrics(pg_alembic_config, pg_engine, pg_session):
+    command.downgrade(pg_alembic_config, "0008")
+    with pg_engine.begin() as conn:
+        insert_metric_with_calls(conn, 1)
+
+    command.upgrade(pg_alembic_config, "0009")
+
+    with pg_engine.begin() as conn:
+        row = conn.execute(
+            text("SELECT payload_hash, hash_version, extra_metrics FROM metric")
+        ).one()
+        columns = set(
+            conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns WHERE table_name = 'metric'"
+                )
+            ).scalars()
+        )
+    canonical = (
+        '{"duration_ms":1000,"extra_metrics":{},"function_id":10,"is_cold_start":true,'
+        '"memory_mb":1024,"occurred_at":"2026-11-01T10:00:00.000Z"}'
+    )
+    assert row.payload_hash == hashlib.sha256(canonical.encode()).hexdigest()
+    assert row.hash_version == 2
+    assert row.extra_metrics == {}
+    assert "calls_count" not in columns
+
+
+def test_0009_stops_when_metric_has_several_calls(pg_alembic_config, pg_engine, pg_session):
+    command.downgrade(pg_alembic_config, "0008")
+    with pg_engine.begin() as conn:
+        insert_metric_with_calls(conn, 3)
+
+    with pytest.raises(RuntimeError, match="Metrics with calls_count <> 1: 1"):
+        command.upgrade(pg_alembic_config, "0009")
+
+    with pg_engine.begin() as conn:
+        assert conn.execute(text("SELECT calls_count FROM metric")).scalar() == 3

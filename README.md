@@ -81,8 +81,13 @@ pytest                               # тесты идут на SQLite in-memory
 
 ```python
 from fastapi.middleware.cors import CORSMiddleware
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
-                   allow_methods=["*"], allow_headers=["*"])
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 ```
 
 ---
@@ -134,12 +139,14 @@ faas_billing-backend/
 
 **Данные.** `Client` владеет функциями; `FaasFunction` привязана к `Tariff`; у тарифа есть версии
 (`TariffVersion`) с четырьмя ценами: за вызов, за мс, за ГБ·с, доплата за cold start. Каждое событие — `Metric`
-с уникальным `event_id` (повторная отправка → `409`, это защита от дублей).
+с `event_id`, уникальным в рамках одного клиента: пара `(client_id, event_id)` не повторяется, а у разных клиентов `event_id` могут совпадать (повторная отправка → `409`, это защита от дублей). Одно событие — один вызов;
+дополнительные метрики вызова лежат в `extra_metrics`.
 
 **Расчёт стоимости** (`services/pricing.py`) для каждого события:
 - длительность округляется вверх до минимума 100 мс, память — до 128 МБ;
 - `ГБ·с = память_МБ / 1024 × длительность_мс / 1000`;
-- итог = вызовы × цена + мс × цена + ГБ·с × цена + cold_starts × доплата, каждая статья округляется до 6 знаков.
+- итог = вызовы × цена + мс × цена + ГБ·с × цена + cold_starts × доплата, каждая статья округляется до 6 знаков;
+- каждая статья — отдельное правило (`calls_rule`, `time_rule`, `resource_rule`, `cold_start_rule`), новое правило добавляется в `RULES`.
 
 Деньги — всегда `Decimal`, в JSON уходят строками.
 
@@ -151,6 +158,7 @@ faas_billing-backend/
 | POST / GET | `/tariffs` | создать / список тарифов |
 | POST / GET | `/functions` (`?client_id=`) | создать / список функций |
 | POST / GET | `/metrics` (`?function_id=`) | принять событие / список |
+| POST | `/metrics/batch` | принять пакет событий (до `MAX_BATCH_SIZE`) |
 | GET | `/metrics/stats` (`function_id, client_id, date_from, date_to`) | агрегаты по функциям |
 | GET | `/billing/functions/{id}/cost` (`date_from, date_to`) | стоимость за период |
 

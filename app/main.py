@@ -1,8 +1,8 @@
 from fastapi import FastAPI
 
 from app.api.routes import audit, billing, clients, functions, health, metrics, tariffs
-from app.middleware.body_limit import BodyLimitMiddleware
 from app.core.config import get_settings
+from app.middleware.body_limit import BodyLimitMiddleware
 from app.middleware.request_id import request_id_middleware
 
 settings = get_settings()

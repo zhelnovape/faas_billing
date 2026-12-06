@@ -21,14 +21,19 @@ Table faas_function {
 
 Table metric {
   id bigint [pk]
-  event_id varchar [unique]
+  event_id varchar
+  client_id bigint [ref: > client.id]
   function_id bigint [ref: > faas_function.id]
   occurred_at timestamptz
   received_at timestamptz
   duration_ms bigint
   memory_mb bigint
   is_cold_start boolean
-  calls_count bigint
+  extra_metrics jsonb
+
+  indexes {
+    (client_id, event_id) [unique, name: 'uq_metric_client_id_event_id']
+  }
 }
 
 Table tariff {
@@ -62,7 +67,7 @@ Table invoice_item {
   invoice_id bigint [ref: > invoice.id]
   function_id bigint [ref: > faas_function.id]
   tarrif_version_id bigint [ref: > tariff_version.id]
-  calls_count bigint
+  events_count bigint
   total_duraction_ms bigint
   resource_gb_second numeric
   calls_cost numeric

@@ -6,10 +6,7 @@ from pydantic import BaseModel, Field
 class FunctionStats(BaseModel):
     function_id: int
     events_count: int
-    calls_count: int = Field(description="Сумма calls_count событий")
-    total_duration_ms: int = Field(
-        description="Сумма duration_ms событий, без умножения на calls_count"
-    )
+    total_duration_ms: int = Field(description="Сумма duration_ms событий")
     avg_duration_ms: float
     avg_memory_mb: float
     max_memory_mb: int

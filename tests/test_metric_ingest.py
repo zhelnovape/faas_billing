@@ -7,7 +7,12 @@ from sqlalchemy.exc import IntegrityError
 from app.core.time import EPOCH
 from app.models import Client, FaasFunction, Metric, Tariff, TariffVersion
 from app.schemas.metric import MetricCreate
-from app.services.metric_ingest import IngestStatus, TariffVersionNotFound, ingest_metric
+from app.services.metric_ingest import (
+    IngestStatus,
+    TariffVersionNotFound,
+    ingest_batch,
+    ingest_metric,
+)
 
 
 def make_function(db, name="client"):
@@ -193,3 +198,56 @@ def test_event_before_first_version_uses_first_version(sqlite_session):
     result = version_of(sqlite_session, function, "e1", datetime(2026, 11, 1, tzinfo=UTC))
 
     assert result == first_id
+
+
+def test_batch_inserts_new_and_skips_existing(sqlite_session):
+    function = make_function(sqlite_session)
+    ingest_metric(sqlite_session, function, make_data(function, "e1"))
+    events = [
+        make_data(function, "e1"),
+        make_data(function, "e2"),
+        make_data(function, "e3", duration_ms=5),
+    ]
+
+    statuses = ingest_batch(sqlite_session, {function.id: function}, events)
+    sqlite_session.commit()
+
+    assert statuses == [IngestStatus.DUPLICATE, IngestStatus.ACCEPTED, IngestStatus.ACCEPTED]
+    assert count_metrics(sqlite_session) == 3
+
+
+def test_batch_conflict_keeps_stored_data(sqlite_session):
+    function = make_function(sqlite_session)
+    ingest_metric(sqlite_session, function, make_data(function, "e1"))
+
+    statuses = ingest_batch(
+        sqlite_session, {function.id: function}, [make_data(function, "e1", duration_ms=5)]
+    )
+    sqlite_session.commit()
+
+    assert statuses == [IngestStatus.CONFLICT]
+    assert sqlite_session.scalar(select(Metric.duration_ms)) == 1000
+
+
+def test_batch_without_tariff_version_is_refused(sqlite_session):
+    function = make_function(sqlite_session)
+    sqlite_session.query(TariffVersion).delete()
+
+    with pytest.raises(TariffVersionNotFound):
+        ingest_batch(sqlite_session, {function.id: function}, [make_data(function)])
+
+
+def test_batch_survives_event_saved_by_parallel_request(sqlite_session, monkeypatch):
+    function = make_function(sqlite_session)
+    ingest_metric(sqlite_session, function, make_data(function, "e1"))
+    monkeypatch.setattr("app.services.metric_ingest.find_existing", lambda db, keys: {})
+
+    statuses = ingest_batch(
+        sqlite_session,
+        {function.id: function},
+        [make_data(function, "e1"), make_data(function, "e2")],
+    )
+    sqlite_session.commit()
+
+    assert statuses == [IngestStatus.DUPLICATE, IngestStatus.ACCEPTED]
+    assert count_metrics(sqlite_session) == 2

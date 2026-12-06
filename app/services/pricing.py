@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
 
 from app.models import Metric, TariffVersion
@@ -13,10 +13,10 @@ CALC_CONTEXT = Context(prec=60)
 
 @dataclass(frozen=True)
 class EventUsage:
-    calls_count: int
     duration_ms: int
     memory_mb: int
     is_cold_start: bool
+    extra_metrics: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -48,43 +48,55 @@ def round_money(value: Decimal) -> Decimal:
     return value.quantize(PRECISION, rounding=ROUND_HALF_UP)
 
 
-def price_events(events: Iterable[EventUsage], prices: Prices) -> dict:
-    calls = 0
-    duration = 0
-    mb_ms = 0
-    cold_starts = 0
+def calls_rule(events: list[EventUsage], prices: Prices) -> dict:
+    calls = len(events)
+    with localcontext(CALC_CONTEXT):
+        cost = round_money(calls * prices.price_per_call)
+    return {"events_count": calls, "calls_cost": cost}
 
-    for event in events:
-        event_duration = billable_duration(event.duration_ms)
-        calls += event.calls_count
-        duration += event_duration
-        mb_ms += billable_memory(event.memory_mb) * event_duration
-        if event.is_cold_start:
-            cold_starts += 1
 
+def time_rule(events: list[EventUsage], prices: Prices) -> dict:
+    duration = sum(billable_duration(event.duration_ms) for event in events)
+    with localcontext(CALC_CONTEXT):
+        cost = round_money(duration * prices.price_per_ms)
+    return {"billable_duration_ms": duration, "time_cost": cost}
+
+
+def resource_rule(events: list[EventUsage], prices: Prices) -> dict:
+    mb_ms = sum(
+        billable_memory(event.memory_mb) * billable_duration(event.duration_ms) for event in events
+    )
     resources = mb_ms_to_gb_seconds(mb_ms)
     with localcontext(CALC_CONTEXT):
-        calls_cost = round_money(calls * prices.price_per_call)
-        time_cost = round_money(duration * prices.price_per_ms)
-        resource_cost = round_money(resources * prices.price_per_gb_second)
-        cold_start_cost = round_money(cold_starts * prices.cold_start_surcharge)
+        cost = round_money(resources * prices.price_per_gb_second)
+    return {"gb_seconds": resources, "resource_cost": cost}
 
-    return {
-        "calls_count": calls,
-        "billable_duration_ms": duration,
-        "gb_seconds": resources,
-        "cold_starts": cold_starts,
-        "calls_cost": calls_cost,
-        "time_cost": time_cost,
-        "resource_cost": resource_cost,
-        "cold_start_cost": cold_start_cost,
-        "total_cost": calls_cost + time_cost + resource_cost + cold_start_cost,
-    }
+
+def cold_start_rule(events: list[EventUsage], prices: Prices) -> dict:
+    cold_starts = sum(1 for event in events if event.is_cold_start)
+    with localcontext(CALC_CONTEXT):
+        cost = round_money(cold_starts * prices.cold_start_surcharge)
+    return {"cold_starts": cold_starts, "cold_start_cost": cost}
+
+
+RULES = (calls_rule, time_rule, resource_rule, cold_start_rule)
+
+
+def price_events(events: Iterable[EventUsage], prices: Prices) -> dict:
+    events = list(events)
+    result = {}
+    for rule in RULES:
+        result.update(rule(events, prices))
+    result["total_cost"] = sum(
+        (value for key, value in result.items() if key.endswith("_cost")), Decimal(0)
+    )
+    return result
 
 
 def calculate_cost(metrics: list[Metric], tariff: TariffVersion) -> dict:
     events = (
-        EventUsage(m.calls_count, m.duration_ms, m.memory_mb, m.is_cold_start) for m in metrics
+        EventUsage(m.duration_ms, m.memory_mb, m.is_cold_start, m.extra_metrics or {})
+        for m in metrics
     )
     prices = Prices(
         tariff.price_per_call,

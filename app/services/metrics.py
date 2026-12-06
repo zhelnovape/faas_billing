@@ -27,7 +27,6 @@ def get_stats(
         select(
             Metric.function_id,
             func.count(Metric.id).label("events_count"),
-            func.sum(Metric.calls_count).label("calls_count"),
             func.sum(Metric.duration_ms).label("total_duration_ms"),
             func.avg(Metric.duration_ms).label("avg_duration_ms"),
             func.avg(Metric.memory_mb).label("avg_memory_mb"),
