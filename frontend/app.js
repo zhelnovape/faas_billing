@@ -1,4 +1,4 @@
-const API = "/api/v1";
+const API = "https://faas-billing.onrender.com/api/v1";
 const state = { clients: [], tariffs: [], functions: [], metrics: [], stats: [], costs: new Map(), billingStats: [], billingCosts: new Map(), functionDefaults: new Map(), rejected: [], eventsLimit: 10, period: "month", clientId: "", functionId: "", selectedEvent: null, page: "dashboard", eventMode: "accepted", autoPaused: false, loading: false };
 const $ = (selector) => document.querySelector(selector);
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
