@@ -40,13 +40,17 @@ docker compose exec db psql -U faas faas_billing   # консоль PostgreSQL
 
 ### Настройка
 
-Значения по умолчанию подходят «из коробки». Чтобы поменять, создайте файл `.env` рядом с `docker-compose.yml`
+Значения по умолчанию подходят «из коробки». Чтобы поменять порты или настройки, создайте файл `.env` рядом с `docker-compose.yml`
 (Compose подхватит его автоматически):
 
 ```env
 POSTGRES_USER=faas
 POSTGRES_PASSWORD=change-me
 POSTGRES_DB=faas_billing
+# Необязательно: порты на хосте
+FRONTEND_PORT=3000
+BACKEND_PORT=8000
+POSTGRES_PORT=5432
 ```
 
 > Существующий `.env.example` (с `localhost` в `DATABASE_URL`) нужен только для запуска **без Docker**.
