@@ -26,6 +26,7 @@ include = ["app*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["pg: тесты, которым нужна PostgreSQL (DATABASE_URL_TEST)"]
 
 [tool.ruff]
 line-length = 100

@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String
+from sqlalchemy import CHAR, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, BigIntPK
@@ -16,6 +16,12 @@ class Tariff(Base):
 
 class TariffVersion(Base):
     __tablename__ = "tariff_version"
+    __table_args__ = (
+        UniqueConstraint(
+            "tariff_id", "version_number", name="uq_tariff_version_tariff_id_version_number"
+        ),
+        UniqueConstraint("tariff_id", "valid_from", name="uq_tariff_version_tariff_id_valid_from"),
+    )
 
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
     tariff_id: Mapped[int] = mapped_column(ForeignKey("tariff.id"))
@@ -26,3 +32,4 @@ class TariffVersion(Base):
     price_per_ms: Mapped[Decimal] = mapped_column(Numeric(18, 9), default=0)
     price_per_gb_second: Mapped[Decimal] = mapped_column(Numeric(18, 9), default=0)
     cold_start_surcharge: Mapped[Decimal] = mapped_column(Numeric(18, 9), default=0)
+    params_hash: Mapped[str] = mapped_column(CHAR(64))

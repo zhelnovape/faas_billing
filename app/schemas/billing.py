@@ -1,14 +1,16 @@
 from decimal import Decimal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class CostRead(BaseModel):
     function_id: int
     tariff_id: int
-    calls_count: int
-    billable_duration_ms: int
-    gb_seconds: Decimal
+    events_count: int = Field(description="Число событий; одно событие — один вызов")
+    billable_duration_ms: int = Field(
+        description="Оплачиваемая длительность: сумма max(duration_ms, 100) по событиям"
+    )
+    gb_seconds: Decimal = Field(description="Оплачиваемые ГБ·с: с учётом минимумов 128 МБ и 100 мс")
     cold_starts: int
     calls_cost: Decimal
     time_cost: Decimal
