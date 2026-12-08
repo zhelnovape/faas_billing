@@ -2,71 +2,125 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FaaS Billing</title><link rel="stylesheet" href="/style.css?v=20261117">
+  <title>FaaS Billing</title><link rel="stylesheet" href="/style.css?v=20261207-7">
 </head>
 <body>
   <div class="shell">
     <aside class="sidebar">
-      <a class="brand" href="#dashboard"><span class="brand-mark">F</span><span>FaaS Billing</span></a>
-      <nav id="nav">
+      <a class="brand" href="#dashboard" aria-label="FaaS Billing"><span class="brand-mark">F</span><span>FaaS Billing</span></a>
+      <nav id="nav" aria-label="Главная навигация">
         <button class="nav-item active" data-page="dashboard">Дашборд</button>
         <button class="nav-item" data-page="billing">Детализация счёта</button>
         <button class="nav-item" data-page="events">События</button>
         <button class="nav-item" data-page="functions">Функции</button>
       </nav>
-      <div class="sidebar-foot">Демо-данные · API<br><span>Макет интерфейса</span></div>
+      <div class="sidebar-foot">Демо-данные · API<br><span>Показатели из сервиса</span></div>
     </aside>
+
     <main class="main">
-      <header class="topbar"><div><h1 id="page-title">Дашборд</h1><p id="page-subtitle">Потребление функций и оценка счёта</p></div>
-        <div class="top-actions"><label class="visually-hidden" for="role">Режим</label><select id="role" class="compact"><option>Оператор</option><option>Клиент</option></select><span class="client-pill" id="current-client">Клиент</span></div>
+      <header class="topbar">
+        <div><h1 id="page-title">Дашборд</h1><p id="page-subtitle">Потребление функций и оценка счёта за выбранный период</p></div>
+        <div class="top-actions"><label class="sr-only" for="role">Режим интерфейса</label><select id="role" class="compact"><option>Оператор</option><option>Клиент</option></select><span class="client-pill" id="current-client">Все клиенты</span></div>
       </header>
-      <div id="message" class="message" hidden></div>
+      <div id="message" class="message" role="status" hidden></div>
 
       <section class="page" id="page-dashboard">
-        <div class="filters"><select id="client-filter" aria-label="Клиент"></select><select id="period-filter" aria-label="Период"><option value="month">Текущий месяц</option><option value="all">За всё время</option></select><select id="function-filter" aria-label="Функция"><option value="">Все функции</option></select><button class="button" id="reset-filters">Сбросить</button><a href="#" class="tariff-link" id="tariff-link">Тариф API →</a></div>
-        <div class="status-strip"><span>●</span><span id="refresh-status">Данные из API · обновление вручную</span><button class="button small" id="refresh">Обновить</button></div>
+        <div class="filters">
+          <select id="client-filter" aria-label="Клиент"></select>
+          <select id="period-filter" aria-label="Период"><option value="month">Текущий месяц</option><option value="all">За всё время</option></select>
+          <select id="function-filter" aria-label="Функция"><option value="">Все функции</option></select>
+          <button class="button" id="reset-filters">Сбросить</button>
+          <button class="link-button" id="show-tariff-info">Тариф API →</button>
+        </div>
+        <div class="status-strip"><span class="live-dot">●</span><span id="refresh-status">Загрузка данных из API…</span><button class="button small" id="auto-toggle">Пауза</button></div>
         <div class="kpis">
-          <article class="kpi"><span>Стоимость · оценка <i title="Расчёт по тарифу API">ⓘ</i></span><strong id="kpi-cost">—</strong><small>По выбранному периоду</small></article>
+          <article class="kpi"><span>Стоимость · оценка <i title="Сумма рассчитывается по тарифам API">ⓘ</i></span><strong id="kpi-cost">—</strong><small>По выбранному периоду</small></article>
           <article class="kpi"><span>Вызовы</span><strong id="kpi-calls">—</strong><small>Сумма calls_count</small></article>
           <article class="kpi"><span>Среднее время</span><strong id="kpi-duration">—</strong><small>По событиям API</small></article>
-          <article class="kpi"><span>Доля cold start</span><strong id="kpi-cold">—</strong><small id="kpi-cold-count">—</small></article>
-          <article class="kpi"><span>Функции</span><strong id="kpi-functions">—</strong><small>В выбранном клиенте</small></article>
+          <article class="kpi"><span>Доля cold start</span><strong id="kpi-cold">—</strong><small id="kpi-cold-count">Данные API</small></article>
+          <article class="kpi"><span>Доля ошибок</span><strong>—</strong><small>Статусы событий пока не хранятся</small></article>
         </div>
         <div class="dashboard-grid">
-          <article class="panel chart-panel"><div class="panel-heading"><div><h2>Вызовы по времени</h2><p>Количество вызовов по последним событиям</p></div><span class="chart-legend">Вызовы</span></div><div class="chart" id="chart" aria-label="График вызовов"></div></article>
-          <article class="panel composition"><h2>Состав счёта</h2><div class="bill-lines" id="bill-lines"></div><button class="button full" data-go="billing">Открыть детализацию →</button></article>
+          <article class="panel chart-panel"><div class="panel-heading"><div><h2>Вызовы по времени</h2><p>Вызовы по дням · по событиям за период</p></div><span class="chart-legend">Вызовы</span></div><div class="chart" id="chart" aria-label="График вызовов"></div></article>
+          <article class="panel composition"><h2>Состав счёта</h2><div class="bill-lines" id="bill-lines"></div><p class="footnote">Бесплатные лимиты в текущем API не заданы.</p><button class="button full" data-go="billing">Открыть детализацию →</button></article>
         </div>
-        <article class="panel"><h2>Функции с наибольшей стоимостью</h2><p class="panel-note">По тарифам и данным API · нажмите функцию, чтобы отфильтровать</p><div class="table-wrap"><table id="cost-table"></table></div><p class="footnote">—: данных недостаточно для показателя. Стоимость рассчитана сервером.</p></article>
+        <article class="panel"><h2>Функции с наибольшей стоимостью</h2><p class="panel-note">По тарифам и событиям API · выберите функцию, чтобы применить фильтр</p><div class="table-wrap"><table id="cost-table"></table></div><p class="footnote">Среднее время и cold start — статистика API. Ошибки недоступны: для события не хранится статус приёма.</p></article>
       </section>
 
       <section class="page" id="page-billing" hidden>
-        <div class="page-controls"><select id="billing-function" aria-label="Функция"></select><button class="button" id="billing-csv">Экспорт CSV (позже)</button></div>
-        <article class="panel"><div class="panel-heading"><h2 id="billing-title">Предварительный расчёт</h2><span class="tag">По API</span></div><div class="table-wrap"><table id="billing-table"></table></div><div class="total-row"><strong>Итого по оплате</strong><strong id="billing-total">—</strong></div><p class="footnote">Суммы получены из /billing и учитывают тариф выбранной функции.</p><button class="button" data-go="explanation">Как это считается →</button></article>
-        <article class="panel"><h2>Разбивка по функциям</h2><p class="panel-note">Статистика вызовов доступна из API; детализация стоимости — по выбранной функции.</p><div class="table-wrap"><table id="function-breakdown"></table></div></article>
-        <article class="panel" id="explanation"><h2>Как это считается</h2><p>Стоимость включает вызовы, длительность, ресурсы (ГБ·с) и доплату за cold start согласно тарифу функции.</p><p class="panel-note">Бесплатные лимиты и версия тарифа на историческую дату в текущем API не реализованы.</p></article>
+        <div class="page-controls"><label class="control-label">Период счёта<input id="billing-month" type="month"></label><button class="button" id="billing-csv">Экспорт CSV (позже)</button></div>
+        <article class="panel">
+          <div class="panel-heading"><h2 id="billing-title">Предварительный расчёт</h2><span class="tag">Оценка по API</span></div>
+          <div class="table-wrap"><table id="billing-table"></table></div>
+          <div class="total-row"><strong>Итого к оплате</strong><strong id="billing-total">—</strong></div>
+          <p class="panel-note" id="billing-note">Суммы рассчитываются сервером по тарифу, назначенному функции.</p>
+          <button class="button" data-go="explanation">Как это считается →</button>
+        </article>
+        <article class="panel"><h2>Разбивка по функциям · суммы до бесплатного лимита</h2><div class="table-wrap"><table id="function-breakdown"></table></div><p class="footnote">Бесплатные лимиты не поддерживаются текущей версией API; суммы показаны без их вычета.</p></article>
+      </section>
+
+      <section class="page" id="page-explanation" hidden>
+        <article class="panel explanation-lead"><h2>Вычисления</h2><strong class="formula-title">ГБ·с × цена за ГБ·с = стоимость ресурсов</strong><p>ГБ·с = память в ГБ × оплачиваемая длительность в секундах.</p><p>Для расчёта используется тариф, сейчас назначенный функции.</p></article>
+        <article class="panel"><p id="explain-calls">Начислено за вызовы: —</p><p id="explain-duration">Начислено за время: —</p><p id="explain-resources">Начислено за ресурсы: —</p><p id="explain-cold">Доплата за cold start: —</p><p id="explain-total">Итого: —</p><p class="panel-note">Backend округляет каждую статью до 6 знаков после запятой. Минимумы: 100 мс и 128 МБ. Бесплатные лимиты и версия тарифа на дату пока не предоставляет API.</p></article>
+        <article class="panel"><h2>Если тариф меняется</h2><p>В этой версии расчёт использует последнюю версию назначенного тарифа.</p><p class="panel-note">Хотя API хранит версии тарифов, история версии, применённой к событию или счёту, в ответах пока не возвращается.</p></article>
       </section>
 
       <section class="page" id="page-events" hidden>
-        <div class="page-controls"><select id="events-function" aria-label="Фильтр по функции"></select><button class="button" id="events-refresh">Обновить события</button></div>
-        <article class="panel"><div class="panel-heading"><div><h2>События</h2><p class="panel-note">Последние события выполнения из API</p></div></div><div class="table-wrap"><table id="events-table"></table></div></article>
-        <details class="panel"><summary>Отправить событие вручную</summary><form id="form-metric" class="form-grid">
-          <label>Функция<select name="function_id" required></select></label><label>event_id<input name="event_id" required></label><label>Время события<input name="occurred_at" type="datetime-local" required></label><label>Длительность, мс<input name="duration_ms" type="number" min="0" value="245" required></label><label>Память, МБ<input name="memory_mb" type="number" min="1" value="256" required></label><label>Вызовы<input name="calls_count" type="number" min="1" value="1" required></label><label class="check"><input name="is_cold_start" type="checkbox"> Холодный запуск</label><button class="button primary">Отправить событие</button><button type="button" class="button" id="btn-demo">Создать 10 демо-событий</button></form></details>
+        <div class="event-filter-row">
+          <input id="events-month" type="month" aria-label="Период">
+          <select id="events-function" aria-label="Функция"></select>
+          <select id="events-status" aria-label="Тип статуса"><option value="all">Все статусы</option><option value="409">Дубли (409)</option><option value="422">Некорректные (422)</option></select>
+          <select id="events-cold" aria-label="Cold start"><option value="all">Cold start: все</option><option value="yes">Только cold start</option><option value="no">Без cold start</option></select>
+        </div>
+        <div class="event-search-row"><input id="events-search" type="search" placeholder="Поиск по event_id…" aria-label="Поиск по event_id"><div class="event-mode-buttons" role="group" aria-label="Тип событий"><button class="button active" data-event-mode="accepted" aria-pressed="true">Обработанные</button><button class="button" data-event-mode="rejected" aria-pressed="false">Отклонённые</button></div><button class="button" id="events-refresh">Обновить</button></div>
+        <article class="panel" id="events-table-panel"><div class="table-wrap"><table id="events-table"></table></div><button class="button" id="events-more" hidden>Показать ещё</button><p class="footnote">В списке API видны только сохранённые события (успешно принятые). Отклонённые ошибки доступны только для отправок из этой вкладки.</p></article>
+        <article class="panel" id="rejected-panel" hidden><h2>Отклонённые отправки в этой вкладке</h2><div class="table-wrap"><table id="rejected-table"></table></div><p class="footnote">Backend возвращает ошибку при отклонении, но не предоставляет постоянный журнал отклонённых событий.</p></article>
+        <details class="panel operator-only"><summary>Отправить событие вручную</summary>
+          <form id="form-metric" class="form-grid">
+            <label>Функция<select name="function_id" required></select></label><label>event_id<input name="event_id" required maxlength="128"></label><label>Время события<input name="occurred_at" type="datetime-local" required></label><label>Длительность, мс<input name="duration_ms" type="number" min="0" value="245" required></label><label>Память, МБ<input name="memory_mb" type="number" min="1" value="256" required></label><label>Число вызовов<input name="calls_count" type="number" min="1" value="1" required></label><label class="check"><input name="is_cold_start" type="checkbox"> Холодный запуск</label><div class="form-actions"><button class="button primary">Отправить событие</button><button type="button" class="button" id="btn-demo">Создать 10 демо-событий</button></div>
+          </form>
+        </details>
+      </section>
+
+      <section class="page" id="page-event-detail" hidden>
+        <button class="button back-button" data-go="events">← К событиям</button>
+        <article class="panel event-detail" id="event-detail-content"></article>
       </section>
 
       <section class="page" id="page-functions" hidden>
-        <div class="page-controls"><button class="button primary" id="show-create">Создать функцию</button><button class="button" data-go="connect">Подключить функцию →</button></div>
-        <article class="panel"><div class="table-wrap"><table id="functions-table"></table></div></article>
-        <article class="panel"><h2>Состояния функции</h2><p>● Активна · состояние рассчитывается по наличию событий.</p><p class="panel-note">Создание функций и назначение тарифов доступны оператору через API.</p></article>
-        <article class="panel" id="create-panel" hidden><h2>Новая функция</h2><form id="form-function" class="form-grid"><label>Клиент<select name="client_id" required></select></label><label>Тариф<select name="tariff_id" required></select></label><label>Имя функции<input name="name" required maxlength="255"></label><button class="button primary">Создать функцию</button><button type="button" class="button" id="cancel-create">Отмена</button></form></article>
-        <details class="panel"><summary>Настройки учётных записей и тарифов</summary><div class="admin-grid">
-          <form id="form-client" class="form-grid"><h2>Добавить клиента</h2><label>Название клиента<input name="name" maxlength="255" required></label><button class="button primary">Создать клиента</button></form>
-          <form id="form-tariff" class="form-grid"><h2>Добавить тариф</h2><label>Название тарифа<input name="name" required></label><label>Цена за вызов<input name="price_per_call" type="number" step="any" min="0" value="0.0000002" required></label><label>Цена за мс<input name="price_per_ms" type="number" step="any" min="0" value="0.0000001" required></label><label>Цена за ГБ·с<input name="price_per_gb_second" type="number" step="any" min="0" value="0.0000166" required></label><label>Доплата cold start<input name="cold_start_surcharge" type="number" step="any" min="0" value="0.00001" required></label><button class="button primary">Создать тариф</button></form>
-        </div></details>
-        <article class="panel" id="connect"><h2>Подключить функцию</h2><p>Ключ интеграции и автоматическая проверка подключения пока недоступны в API.</p><div class="placeholder-box">POST /api/v1/metrics · отправка события доступна на вкладке «События»</div></article>
+        <div class="page-controls function-list-controls" id="function-list-controls"><div class="operator-only action-row"><button class="button primary" id="show-create">Создать функцию</button><button class="button" id="show-connect">Подключить функцию →</button></div></div>
+        <div id="functions-list-view" class="function-view">
+          <article class="panel"><div class="table-wrap"><table id="functions-table"></table></div></article>
+          <article class="panel function-state-panel"><h2>Состояния функции</h2><p class="state-key"><span class="state-dot">●</span> Активна <span class="state-clock">◷</span> Нет событий больше 24 ч — Отключена</p><p>Создание функций и отправка демо доступны оператору. Клиент видит список и инструкции.</p><p class="panel-note">Время последнего события вычисляется по полученным событиям; отдельного статуса подключения API не хранит.</p></article>
+          <details class="panel operator-only"><summary>Настройки клиентов и тарифов</summary><div class="admin-grid">
+            <form id="form-client" class="form-grid"><h2>Добавить клиента</h2><label>Название клиента<input name="name" maxlength="255" required></label><button class="button primary">Создать клиента</button></form>
+            <form id="form-tariff" class="form-grid"><h2>Добавить тариф</h2><label>Название тарифа<input name="name" required></label><label>Цена за вызов<input name="price_per_call" type="number" step="any" min="0" value="0.0000002" required></label><label>Цена за мс<input name="price_per_ms" type="number" step="any" min="0" value="0.0000001" required></label><label>Цена за ГБ·с<input name="price_per_gb_second" type="number" step="any" min="0" value="0.0000166" required></label><label>Доплата cold start<input name="cold_start_surcharge" type="number" step="any" min="0" value="0.00001" required></label><button class="button primary">Создать тариф</button></form>
+          </div></details>
+        </div>
+        <div id="function-create-view" class="function-view operator-only" hidden>
+          <article class="panel function-create-panel"><h2>Новая функция</h2><form id="form-function" class="form-grid one-column">
+            <label>Имя функции *<input name="name" required maxlength="255" placeholder="Например, resize-image"></label>
+            <label>Память по умолчанию, МБ *<input name="memory_mb" type="number" min="1" value="256" required></label>
+            <label>Описание · необязательно<input name="description" placeholder="Краткое описание функции"></label>
+            <div class="function-assignment"><label>Клиент *<select name="client_id" required></select></label><label>Тариф *<select name="tariff_id" required></select></label></div>
+            <p class="form-hint">Клиент и тариф сохраняются через API. Память используется как локальное значение по умолчанию для тестового события, описание остаётся только в форме: API их не хранит.</p>
+            <div class="form-actions"><button class="button primary">Создать функцию</button><button type="button" class="button" id="cancel-create">Отмена</button></div>
+            <p class="form-footnote">При ошибке создания форма останется открытой, чтобы можно было исправить данные.</p>
+          </form></article>
+        </div>
+        <div id="function-connect-view" class="function-view operator-only" hidden>
+          <article class="panel connect-panel"><h2>1. Адрес API для интеграции</h2><div class="integration-key-row"><input id="integration-address" value="http://localhost:8000/api/v1/metrics" readonly aria-label="Адрес endpoint для отправки событий"><button class="button" id="copy-integration-address">Копировать адрес</button></div><p class="panel-note">API-ключ не предусмотрен текущим backend; endpoint принимает события без заголовка авторизации.</p>
+            <h2 class="connect-step-title">2. Пример отправки события</h2><div class="code-tabs" role="tablist"><button class="button active" data-code-tab="curl" role="tab" aria-selected="true">cURL</button><button class="button" data-code-tab="python" role="tab" aria-selected="false">Python</button></div><pre id="curl-example" class="code-example"></pre><pre id="python-example" class="code-example" hidden></pre><button class="text-button copy-code" id="copy-code">Копировать пример</button><p class="panel-note">Тело запроса соответствует схеме MetricCreate из API.</p>
+            <h2 class="connect-step-title">3. Проверьте подключение</h2><form id="form-test-event" class="test-event-form"><label>Функция<select name="function_id" required></select></label><button class="button" type="submit">Отправить тестовое событие</button></form>
+            <div class="connection-result" id="connection-result" aria-live="polite"><strong>✓ Принято → посмотреть на дашборде</strong><p>Другие ответы: «Дубль (уже было)» / «Отклонено: причина»</p></div>
+            <button type="button" class="button" id="cancel-connect">Отмена</button>
+            <p class="footnote">Дубли отклоняются с кодом 409. Постоянный журнал ответов backend не предоставляет.</p>
+          </article>
+        </div>
       </section>
-      <footer>Данные отображаются из подключённого API · FaaS Billing</footer>
+      <footer>Показатели загружаются из API · расчёты являются оценкой потребления, не платёжным документом</footer>
     </main>
   </div>
-  <script src="app.js"></script>
+  <script src="/app.js?v=20261207-8"></script>
 </body>
 </html>
